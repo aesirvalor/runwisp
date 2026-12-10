@@ -480,7 +480,7 @@ components:
         id: { type: string, maxLength: 128 }
         replyTo: { type: string, maxLength: 128 }
         error: { $ref: "#/components/schemas/WorkerError" }
-        data: { type: object, additionalProperties: true }
+        data: { type: object }
       required: [type]
 
     WorkerError:
