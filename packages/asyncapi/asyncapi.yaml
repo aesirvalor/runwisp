@@ -288,8 +288,57 @@ channels:
           - $ref: "#/components/messages/uploadRequest"
           - $ref: "#/components/messages/serviceStatus"
 
+  workerToController:
+    description: Frames sent by an authenticated runwisp-worker to its controller.
+    publish:
+      message:
+        oneOf:
+          - $ref: "#/components/messages/workerHello"
+          - $ref: "#/components/messages/workerHeartbeat"
+          - $ref: "#/components/messages/workerPong"
+          - $ref: "#/components/messages/workerGoodbye"
+
+  controllerToWorker:
+    description: Frames sent by the controller to an authenticated worker.
+    subscribe:
+      message:
+        oneOf:
+          - $ref: "#/components/messages/controllerWelcome"
+          - $ref: "#/components/messages/controllerPing"
+          - $ref: "#/components/messages/controllerGoodbye"
+
 components:
   messages:
+    # --- worker/controller protocol -----------------------------------------
+    workerHello:
+      name: worker:hello
+      summary: Worker -> controller. First authenticated frame; identifies this process incarnation and capabilities.
+      payload: { $ref: "#/components/schemas/WorkerHello" }
+    controllerWelcome:
+      name: controller:welcome
+      summary: Controller -> worker. Accepts registration and sets session heartbeat and frame limits.
+      payload: { $ref: "#/components/schemas/ControllerWelcome" }
+    workerHeartbeat:
+      name: worker:heartbeat
+      summary: Worker -> controller. Liveness, capacity, and active execution inventory.
+      payload: { $ref: "#/components/schemas/WorkerHeartbeat" }
+    controllerPing:
+      name: controller:ping
+      summary: Controller -> worker. Heartbeat challenge.
+      payload: { $ref: "#/components/schemas/ControllerPing" }
+    workerPong:
+      name: worker:pong
+      summary: Worker -> controller. Heartbeat response.
+      payload: { $ref: "#/components/schemas/WorkerPong" }
+    workerGoodbye:
+      name: worker:goodbye
+      summary: Worker -> controller. Graceful disconnect notice.
+      payload: { $ref: "#/components/schemas/WorkerGoodbye" }
+    controllerGoodbye:
+      name: controller:goodbye
+      summary: Controller -> worker. Session close and reconnect policy.
+      payload: { $ref: "#/components/schemas/ControllerGoodbye" }
+
     # --- authentication ------------------------------------------------------
     authInit:
       name: auth:init
@@ -418,6 +467,111 @@ components:
       payload: { $ref: "#/components/schemas/ServiceStatus" }
 
   schemas:
+    # =========================================================================
+    # Worker/controller protocol. This is separate from the station session.
+    # Authentication is the worker-specific bearer credential on the WSS
+    # upgrade request; the credential is never sent in a protocol frame.
+    # =========================================================================
+    WorkerEnvelope:
+      type: object
+      description: One JSON text frame. Worker credentials are carried only in the authenticated WSS upgrade request.
+      properties:
+        type: { type: string, minLength: 1, maxLength: 64 }
+        id: { type: string, maxLength: 128 }
+        replyTo: { type: string, maxLength: 128 }
+        error: { $ref: "#/components/schemas/WorkerError" }
+        data: { type: object, additionalProperties: true }
+      required: [type]
+
+    WorkerError:
+      type: object
+      properties:
+        code: { type: string, minLength: 1, maxLength: 64 }
+        message: { type: string, maxLength: 4096 }
+        retryable: { type: boolean }
+      required: [code, message, retryable]
+
+    WorkerHello:
+      type: object
+      description: |
+        First frame after the authenticated WebSocket upgrade. bootId is
+        generated once per worker process start, not persisted across restarts.
+        The credential determines workerId; the worker cannot claim another
+        identity in this payload.
+      properties:
+        bootId: { type: string, minLength: 1, maxLength: 128 }
+        version: { type: string, minLength: 1, maxLength: 64 }
+        os: { type: string, minLength: 1, maxLength: 32 }
+        arch: { type: string, minLength: 1, maxLength: 32 }
+        host: { type: string, maxLength: 255 }
+        concurrency: { type: integer, minimum: 1, maximum: 1024 }
+        capabilities:
+          type: array
+          maxItems: 128
+          items: { type: string, minLength: 1, maxLength: 128 }
+      required: [bootId, version, os, arch, concurrency, capabilities]
+
+    ControllerWelcome:
+      type: object
+      properties:
+        workerId: { type: string, minLength: 1, maxLength: 128 }
+        sessionId: { type: string, minLength: 1, maxLength: 128 }
+        heartbeatIntervalMs: { type: integer, minimum: 1000, maximum: 300000 }
+        heartbeatTimeoutMs: { type: integer, minimum: 3000, maximum: 900000 }
+        maxFrameBytes: { type: integer, minimum: 1024, maximum: 16777216 }
+        serverTimeMs: { type: integer, format: int64, minimum: 1 }
+      required: [workerId, sessionId, heartbeatIntervalMs, heartbeatTimeoutMs, maxFrameBytes, serverTimeMs]
+
+    WorkerHeartbeat:
+      type: object
+      description: Full current inventory, not a delta. The controller reconciles by executionId and bootId.
+      properties:
+        bootId: { type: string, minLength: 1, maxLength: 128 }
+        sentAtMs: { type: integer, format: int64, minimum: 1 }
+        activeCount: { type: integer, minimum: 0, maximum: 1024 }
+        capacity: { type: integer, minimum: 1, maximum: 1024 }
+        activeExecutions:
+          type: array
+          maxItems: 1024
+          items: { $ref: "#/components/schemas/WorkerExecutionRef" }
+      required: [bootId, sentAtMs, activeCount, capacity, activeExecutions]
+
+    WorkerExecutionRef:
+      type: object
+      properties:
+        executionId: { type: string, minLength: 1, maxLength: 128 }
+        status: { type: string, minLength: 1, maxLength: 32 }
+      required: [executionId, status]
+
+    ControllerPing:
+      type: object
+      properties:
+        nonce: { type: string, minLength: 1, maxLength: 128 }
+        sentAtMs: { type: integer, format: int64, minimum: 1 }
+      required: [nonce, sentAtMs]
+
+    WorkerPong:
+      type: object
+      properties:
+        nonce: { type: string, minLength: 1, maxLength: 128 }
+        sentAtMs: { type: integer, format: int64, minimum: 1 }
+      required: [nonce, sentAtMs]
+
+    WorkerGoodbye:
+      type: object
+      properties:
+        reason: { type: string, maxLength: 1024 }
+      required: [reason]
+
+    ControllerGoodbye:
+      type: object
+      properties:
+        code: { type: string, minLength: 1, maxLength: 64 }
+        message: { type: string, maxLength: 1024 }
+        retry: { type: boolean }
+        retryAfterMs: { type: integer, minimum: 0, maximum: 3600000 }
+      required: [code, retry]
+
     # =========================================================================
     # Envelope and session
     # =========================================================================
