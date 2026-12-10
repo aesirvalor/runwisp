@@ -53,7 +53,7 @@ Extend `packages/asyncapi/asyncapi.yaml`; it remains the sole source of truth. R
 
 The existing station protocol is daemon-initiated and has its own session/authentication semantics. Do not silently repurpose station messages or import station implementation into the worker. Add an explicit worker/controller protocol surface with version negotiation and authenticated worker identity. Reuse existing cryptographic primitives only after auditing their trust and key-management assumptions.
 
-The protocol must support registration, heartbeat, worker capabilities/concurrency, dispatch, durable acceptance/rejection, started/output/completed events, cancellation if supported, reconnect reconciliation, stable message/execution IDs, idempotent acknowledgements, output sequence numbers, and bounded backpressure.
+The worker protocol uses the `runwisp.worker.v1` WebSocket subprotocol at `/api/v1/worker/ws`, separate from the Station protocol. Authentication uses a unique revocable worker credential in the WSS upgrade Authorization header; credentials never appear in frames or URLs. The initial protocol surface covers worker hello, process boot identity, capabilities/concurrency, controller welcome, heartbeat inventory, ping/pong, and graceful goodbye. The next protocol increment adds execution dispatch, durable acceptance/rejection, started/output/completed events, cancellation, stable execution IDs, idempotent acknowledgements, output sequence numbers, and bounded backpressure.
 
 ## Execution lifecycle and recovery
 
@@ -70,7 +70,7 @@ A worker credential authorizes one worker identity and must be revocable/rotatab
 ## Delivery milestones
 
 1. Align repository directives and document the controller/worker boundary.
-2. Extend AsyncAPI and generate protocol types; add protocol compatibility tests.
+2. Extend AsyncAPI with a separate `runwisp.worker.v1` protocol for worker registration, process-incarnation identity, heartbeats, capacity, inventory reconciliation, and graceful disconnect. Generate protocol types and validators from the shared spec; add compatibility tests.
 3. Add controller SQLite schema/repositories and worker registration/heartbeat lifecycle.
 4. Add worker binary, configuration, SQLite recovery, and bounded process executor.
 5. Integrate explicit task-to-worker assignment at the existing scheduler dispatch boundary.
