@@ -124,17 +124,26 @@ async function generateZod(resolved) {
         resolved.channels.daemonToStation.subscribe.message.oneOf;
     const stationToDaemon =
         resolved.channels.stationToDaemon.publish.message.oneOf;
+    const workerToController =
+        resolved.channels.workerToController.publish.message.oneOf;
+    const controllerToWorker =
+        resolved.channels.controllerToWorker.subscribe.message.oneOf;
 
     const outCode = `// Generated from asyncapi.yaml
 import { z } from "zod";
 
-/** WebSocket subprotocol a v1 daemon offers and a v1 station selects. */
+/** WebSocket subprotocol for the RunWisp daemon-to-Station protocol. */
 export const SUBPROTOCOL = "runwisp.v1";
+
+/** WebSocket subprotocol for the RunWisp controller-to-worker protocol. */
+export const WORKER_SUBPROTOCOL = "runwisp.worker.v1";
 
 /** Every frame; the message payload is \`data\`, validated per type below. */
 export const envelopeSchema = ${typeToZod(resolved.components.schemas.Envelope)};
+export const workerEnvelopeSchema = ${typeToZod(resolved.components.schemas.WorkerEnvelope)};
 
 export type Envelope = z.infer<typeof envelopeSchema>;
+export type WorkerEnvelope = z.infer<typeof workerEnvelopeSchema>;
 
 /** Payload (\`data\`) schemas of the frames a daemon sends, by type. */
 export const daemonToStationSchemas = {
@@ -144,6 +153,16 @@ ${entries(daemonToStation)}
 /** Payload (\`data\`) schemas of the frames a station sends, by type. */
 export const stationToDaemonSchemas = {
 ${entries(stationToDaemon)}
+};
+
+/** Payload (\`data\`) schemas of the frames a worker sends, by type. */
+export const workerToControllerSchemas = {
+${entries(workerToController)}
+};
+
+/** Payload (\`data\`) schemas of the frames a controller sends, by type. */
+export const controllerToWorkerSchemas = {
+${entries(controllerToWorker)}
 };
 `;
 
