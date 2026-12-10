@@ -33,18 +33,20 @@ RunWisp replaces **crond + supervisord** with one small Go binary that a single 
 - **Config reload is explicit, never automatic.** The operator picks up TOML changes with `runwisp reload` (→ `POST /api/daemon/reload` over the local socket) or `SIGHUP`; both converge on one reconcile path (`internal/runtime/reconcile.go`). Reload is **validate-first / atomic**: the whole config is re-loaded and re-validated before any live state is touched, and on any error — parse failure, validation failure, or a change to a non-reloadable setting (the listener settings `[daemon]` `tls`/`tls_cert`/`tls_key`/`metrics_enabled`/`metrics_listen`; bind host/port are CLI flags) — the reload is rejected and the daemon is left exactly as it was. Everything else applies live: notifications (`[notify]`, `[notifiers.*]`, `[[route]]`) are rebuilt and swapped, `[storage]` and the remaining `[daemon]` keys are pushed into their subsystems, and a `timezone` change re-bases the scheduler. Reload adds/changes/removes tasks live but is **not** a restart: added tasks get no `run_on_start` and no catch-up, and in-flight runs finish under the definition they started with. No file-watchers, no auto-reload — the daemon only ever reloads when the operator asks.
 - **Crash safety**: Killing the daemon (SIGKILL, power loss) must not corrupt state. On restart, any run that was in-flight is marked **interrupted** with a terminal status — it is **not resumed**.
 - **Determinism of scheduling**: Given the same TOML + clock, the scheduler produces the same firings. Randomness, wall-clock reads, and FS I/O are injected, never called inline in scheduling logic.
-- **No required network**: Daemon startup, task execution, UI serving, and TUI must all work with the NIC unplugged. Any outbound integration attempts happen in the background and never block the hot path.
+- **No required network for local operation**: Controller startup, local task scheduling/execution, UI serving, and TUI must work with the NIC unplugged. Remote tasks are expected to fail visibly when their assigned worker is unavailable; they are never silently run locally or replayed later. Worker connectivity must never block local task execution.
 - **Single writer per task**: Exactly one goroutine/run-manager owns a task's run lifecycle. Any other code observing state does so via `internal/events/` or read-only storage queries.
 - **Generated code is write-once**: `internal/generated/protocol/` is regenerated from `packages/asyncapi/asyncapi.yaml`. Never hand-edit. If you need a new message, edit the AsyncAPI spec.
 - **Embedded assets stay embedded**: The web UI ships inside the binary. No "download assets at runtime", no CDN fallback.
 
 ## Trust model
 
-- The daemon runs **with the privilege of whoever started it**, executing **user-authored shell** from TOML. Therefore:
-  - TOML is trusted input; the REST API / UI is not. An `--app` config document is trusted like TOML: only the local socket (owner-only perms) accepts it, and only from the app connection.
-  - Never execute user-provided strings from HTTP/WS bodies as shell. `run =` comes from disk only.
-  - Secrets (the password and the session key derived from it) stay in memory or under the data dir (`internal/datadir/`) with restrictive perms; never log them; never transmit them over any outbound integration.
-- CHAP (challenge-response) auth is the login boundary. A signed session token (`internal/server/auth`) is the session. Don't bypass either for "convenience" endpoints. The only sanctioned bypass is the explicit operator opt-in `RUNWISP_AUTH=off`, which disables the boundary wholesale, warns loudly at startup, and is mutually exclusive with `RUNWISP_PASSWORD`.
+- The controller and each worker execute commands with the privilege of the process owner. A worker is a remote-code-execution endpoint by design. Therefore:
+  - Local task definitions from TOML and trusted SDK app config remain trusted input. The controller's authenticated, operator-authorized remote task configuration is also trusted input; arbitrary unauthenticated HTTP/WS payloads are not.
+  - The controller may dispatch only a validated task definition that is explicitly assigned to the authenticated worker. Never let a worker choose an arbitrary task or accept a dispatch for another worker identity.
+  - Worker credentials are unique per worker, stored with restrictive permissions, revocable/rotatable, and never logged. Require authenticated encrypted transport in production. Do not reuse the station runner token as a worker credential without an explicit security review.
+  - A compromised controller or worker credential can result in command execution on that worker. Make this trust boundary clear in operator documentation and UI.
+  - Secrets (passwords, session keys, worker credentials, and derived keys) stay in memory or protected storage; never log them or send them to unrelated integrations.
+- CHAP (challenge-response) auth and signed sessions remain the operator login boundary. Worker authentication is a separate protocol identity and must not bypass operator authentication for management APIs. The explicit `RUNWISP_AUTH=off` behavior remains the only sanctioned operator-auth bypass.
 
 ## Decision heuristics (use when the spec is silent)
 
