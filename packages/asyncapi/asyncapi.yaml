@@ -1,14 +1,21 @@
 # =============================================================================
-# RunWisp station protocol v1. The compatibility rules are in info.description
-# (## Compatibility). Read them before editing.
+# RunWisp WebSocket protocols. The daemon-to-Station and controller-to-worker
+# sessions are separate protocols; compatibility rules are in info.description.
 # =============================================================================
 asyncapi: 2.6.0
 info:
-  title: RunWisp station protocol
+  title: RunWisp WebSocket protocols
   version: 1.0.0
   description: |
-    WebSocket protocol between a RunWisp daemon and a station. The daemon
-    always dials out; nothing dials the daemon.
+    This specification defines two separate WebSocket protocols:
+    daemon-to-Station (`runwisp.v1`) and controller-to-worker
+    (`runwisp.worker.v1`). Their identities, authentication, message sets,
+    and compatibility lifecycles are independent. Never reuse a Station
+    message or credential as a worker message or credential.
+
+    The Station protocol remains daemon-initiated: the daemon always dials
+    out; nothing dials the daemon. Workers also dial out, connecting to the
+    controller's worker endpoint. The controller does not dial workers.
 
     ## Compatibility
 
@@ -101,6 +108,31 @@ info:
     A text `goodbye` after `auth:init` is unauthenticated: anyone on the path
     could have sent it. A daemon treats it as `retry: true` with its own
     backoff whatever it says, so it can't be told to stop for good.
+
+    ## Worker transport and authentication
+
+    A worker opens a WebSocket to the controller's worker endpoint and offers
+    `runwisp.worker.v1`. Production deployments use WSS. The worker sends
+    its unique, revocable worker credential as an HTTP Authorization Bearer
+    credential on the WebSocket upgrade request; it is never placed in a
+    message, URL, query string, or log. The controller resolves the credential
+    to the worker identity and ignores any worker identity claimed by the
+    worker. Credentials are stored hashed by the controller and stored with
+    restrictive permissions by the worker operator.
+
+    After the upgrade is authenticated, the worker's first text frame is
+    `worker:hello`. The controller replies with `controller:welcome`
+    only after accepting the worker identity and protocol version. All worker
+    protocol frames are bounded JSON text frames. The receiver closes a
+    session on malformed JSON, an unsupported subprotocol, oversized frames,
+    or invalid state transitions. Worker credentials authorize execution on
+    that worker and must be treated as privileged secrets.
+
+    Worker and controller heartbeat messages are independent of the Station
+    protocol's ping/pong messages. A missed heartbeat marks the worker
+    offline. A WebSocket disconnect alone does not prove that an executing
+    child process stopped; the controller reconciles active executions using
+    the worker's bootId and durable inventory when it reconnects.
 
     ## Envelope
 
