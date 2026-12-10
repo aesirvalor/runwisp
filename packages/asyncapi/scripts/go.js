@@ -28,8 +28,12 @@ function comment(text, indent = "") {
     );
 }
 
-export function generateGo(document) {
-    const schemas = document.components.schemas;
+export function generateGo(document, includeSchema = () => true) {
+    const schemas = Object.fromEntries(
+        Object.entries(document.components.schemas).filter(([name, schema]) =>
+            includeSchema(name, schema),
+        ),
+    );
     const imports = new Set();
     const decls = [];
     const refName = (ref) => ref.split("/").pop();
