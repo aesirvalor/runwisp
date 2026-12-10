@@ -9,24 +9,23 @@ RunWisp replaces **crond + supervisord** with one small Go binary that a single 
 
 **Prime directives** (in priority order; when they conflict, the higher one wins):
 
-1. **Failures stay visible.** Every run has an exit code, duration, timestamps, and captured output — persisted, browsable, and streamable. Prefer changes that make failures easier to see.
-2. **One binary, zero runtime deps.** No Python, Node, external DB, systemd, or sidecars required to run RunWisp. SQLite and the web UI are _embedded_. Do not add runtime deps; prefer a vendored Go lib over a service.
-3. **TOML is the sole source of truth.** `runwisp.toml` defines every task. The one other source is an SDK app that starts `runwisp daemon --app` and supplies the same config as a JSON document over the local socket; it goes through the same decoder and validation (`config.Source`, `config.LoadDocument`), so it has exactly the TOML surface, no more. The REST API and Web UI are **read-only + trigger** — they never mutate task definitions. Schema changes are user-visible breaking changes; treat the TOML surface as an API. Never add a feature that _requires_ the UI or API to configure.
-4. **Local-first, offline-complete.** The daemon must work fully offline. Any network integration (`internal/station/`) is strictly optional — no feature may degrade when it's disabled or unreachable.
-5. **Built for the individual and the small team.** Every core capability ships in the binary: scheduling, supervision, observability, web UI, TUI, REST. No artificial limits, no feature flags gating basics.
+1. **Failures stay visible.** Every local or remote run has an exit code/reason, duration, timestamps, and captured output — persisted, browsable, and streamable. Prefer changes that make failures easier to see.
+2. **One controller binary plus a separate lightweight worker binary.** The controller remains self-contained with embedded SQLite and UI. `runwisp-worker` is a separately built/distributed process with its own embedded SQLite; neither requires an external database or service.
+3. **Controller-owned task catalog and schedules.** The controller owns task definitions, schedules, worker assignments, and run history. Preserve the existing TOML/SDK configuration path and local task semantics. Remote execution is explicit opt-in per task; never silently move a local task to a worker.
+4. **Local-first, optional remote execution.** Local scheduling and execution must remain fully functional without workers or network access. Remote tasks require an online, explicitly assigned worker; station connectivity is not a prerequisite for local operation.
+5. **Explicit worker ownership.** Each remote task is permanently assigned to one operator-selected worker. No load balancing, automatic reassignment, failover, or local fallback. A scheduled firing while that worker is offline is recorded as failed and is never replayed.
 6. **Boring in prod.** Predictable resource use, graceful shutdown, recoverable state after crash or kill -9. Prefer a simple mechanism that's easy to reason about over a clever one that saves 5%.
 
 ## Non-goals
 
-- **DAGs / workflow orchestration** — that's Dagu/Airflow/Temporal. RunWisp tasks are independent units.
-- **Clustering, leader election, HA failover, cross-instance coordination** — one daemon owns its tasks. Anything involving multiple daemons acting in concert is out of scope for the daemon itself; operators who want that can build it on top of the REST API / control-plane protocol.
-- **Plugin systems / arbitrary extensibility** — the surface is TOML + shell commands + REST. No JS hooks, no Lua, no WASM.
+- **DAGs / workflow orchestration** — that's Dagu/Airflow/Temporal. RunWisp tasks remain independent units.
+- **HA clustering and leader election** — the first distributed release has one authoritative controller. Multiple controllers, quorum, replicated scheduling, and automatic failover are out of scope.
+- **Automatic worker placement** — no load balancing, autoscaling, automatic reassignment, or fallback execution. Operators select a worker explicitly.
+- **Plugin systems / arbitrary extensibility** — the surface remains configuration + shell commands + REST. No JS hooks, no Lua, no WASM.
 - **Replacing the user's shell or package manager** — `run:` is a shell command the user already knows how to write. Don't invent a DSL on top of it.
-- **Being a log aggregator** — we capture per-run stdout/stderr for visibility. We are not Loki, not ELK.
-- **Enterprise identity systems** — CHAP + a signed session token answers "does this operator control this daemon?". SSO, directory integration, org/team modeling, fine-grained RBAC policies are outside the daemon's scope.
-- **Long-horizon analytics / reporting** — retention is per-task and bounded. Anything that needs cross-task, cross-instance, or indefinite history lives outside the daemon.
-
-When in doubt, ask: _"Does this help **one** operator run **their** tasks on **one** machine better?"_ If no, it probably doesn't belong in `apps/runwisp`.
+- **Being a general-purpose log aggregator** — we capture per-run stdout/stderr for visibility. We are not Loki, not ELK.
+- **Enterprise identity systems** — CHAP + signed sessions remain the operator auth boundary. SSO, directory integration, org/team modeling, and fine-grained RBAC are outside this feature's initial scope.
+- **Long-horizon analytics / reporting** — retention remains bounded. Anything requiring indefinite history lives outside the controller.
 
 ## Invariants (violating any of these is a bug, regardless of what a test says)
 
@@ -73,7 +72,11 @@ When in doubt, ask: _"Does this help **one** operator run **their** tasks on **o
 - `packages/js`: `@runwisp/js`, the JavaScript SDK (node-cron compatible). Starts `runwisp daemon --app` with the app's config as a JSON document, then holds an app connection (`src/session.ts`, protocol mirrors `internal/apphost/host.go`) that pushes config changes and runs `sdk` units in-process (`src/runner.ts`). Option types are generated from `config.schema.json` (`scripts/generate-config.ts`), so they can't drift from the TOML keys. Ships compiled `dist/` (Node won't strip types in `node_modules`); e2e in `e2e/` runs the built binary.
 - `packages/php`: `runwisp/runwisp`, the PHP SDK (Composer; published from a subtree split to `runwisp/runwisp-php`). A long-running worker command (`php artisan runwisp:work`, `bin/console runwisp:work`, `php spark runwisp:work`, or a plain script's `RunWisp::main()`) is the app: it starts `runwisp daemon --app`, holds the app connection (`src/Session.php`, mirrors `internal/apphost/host.go`), and runs each `sdk` run as a child PHP process via `symfony/process` (`src/Worker.php`). Framework adapters under `src/{Laravel,Symfony,CodeIgniter}` map each framework's own scheduler to tasks; a task's name comes from the framework's own naming (Laravel `name()`, CodeIgniter `named()`) when the user set one, else from `#[RunWisp\Task]` (`src/Task.php`) on the command/job class, method or closure; extra keys come only from `#[RunWisp\Task]`, never from the config or a description the framework fills in itself. Each has `runwisp:check` (`Worker::check()`), which lists the tasks and validates the config through `runwisp validate --app --explain` without starting anything. Option types are PHPStan aliases in `src/Schema.php`, generated from `config.schema.json` (`scripts/generate-config.php`) and committed, since Composer installs from git. A Composer plugin (`src/Installer/Plugin.php`) downloads the matching release binary. Unit tests in `tests/Unit`, e2e against the built binary in `tests/E2E`.
 - **License boundary**: `packages/*` stays Apache-2.0 because it's also consumed by the separate, unpublished `runwisp/station` repo, which cannot take a GPL dependency. `apps/*` (the daemon and UI you actually ship) is GPL-3.0-or-later. This is one-way: `apps/*` may depend on `packages/*`, but nothing in `packages/*` may import from `apps/*`. The one exception is generating types from `apps/runwisp/openapi.json` and `apps/runwisp/internal/config/config.schema.json`, which are themselves Apache-2.0 (`info.license` / `$comment`); the generators refuse to run without that declaration.
-- `apps/runwisp`: Go standalone cron daemon binary. Single binary with embedded SQLite, REST API, SSE log streaming, and optional outbound control-plane integration (`internal/station/`).
+- `apps/runwisp`: Go RunWisp controller/daemon binary. Self-contained with embedded SQLite, REST API, SSE log streaming, local scheduling/execution, and optional remote-worker control plane.
+  - `cmd/runwisp-worker/`: separately built lightweight worker binary. It connects outbound to the controller, executes assigned work, captures output, reports heartbeat, and persists recovery state locally.
+  - `internal/controller/`: controller-side worker registry, explicit assignment, dispatch, and execution monitoring.
+  - `internal/worker/`: worker agent, WebSocket session, heartbeat, local SQLite state, and worker-specific executor adapter. It must not import `internal/runtime/` or `internal/station/`.
+  - `DISTRIBUTED_WORKERS.md`: accepted distributed execution architecture and delivery milestones.
   - `cmd/runwisp/`: CLI entry point. Root command boots the TUI; subcommands group into: **lifecycle** (`daemon`, `reload`, `restart`, `stop`), **inspection** (`status`, `list`, `run`, `validate`, `schema`, `openapi`, `tui`), **crond/supervisord migration** (`import`, `takeover`, `promote`, `cron`), **host integration** (`service install|uninstall|status`), plus `station`, `password`, `demo`. Also: first-run setup, password handling, port checks, daemon spawn/lifecycle.
   - `cmd/e2e-fake-daemon/`: Test-only binary that impersonates a daemon for station E2E tests. Not shipped.
   - `internal/model/`: Core domain types (`Task`, `Run`, enums, concurrency/restart/missed-run policies).
@@ -117,7 +120,24 @@ When in doubt, ask: _"Does this help **one** operator run **their** tasks on **o
 
 ## Optional control-plane integration (`internal/station/`)
 
-The daemon can optionally connect outbound to a control-plane peer that speaks the protocol in `packages/asyncapi/asyncapi.yaml`. Rules:
+The existing station integration remains a distinct optional daemon-to-station protocol. It is not the worker protocol and must not be imported by `internal/worker/`. Local daemon behavior remains independent of station connectivity.
+
+## Distributed worker control plane
+
+The controller/worker architecture in `DISTRIBUTED_WORKERS.md` is first-class and intentionally supersedes the original single-daemon-only product boundary. The controller owns schedules and remote task/run state; workers connect outbound and execute only tasks explicitly assigned to them. The worker is a separate binary under `cmd/runwisp-worker/`, inside the `apps/runwisp` Go import tree so Go `internal` visibility permits selective reuse.
+
+Rules:
+- The controller is authoritative; the worker never schedules cron.
+- Each remote task has one explicit, permanent worker assignment. No load balancing, failover, reassignment, or local fallback.
+- A scheduled firing while the worker is offline is durably failed immediately and never queued for reconnect.
+- Run Now is rejected by the API while the assigned worker is offline.
+- A worker process restart reconciles prior active executions as interrupted/failed without rerunning them. A transient WebSocket disconnect alone does not establish that a child process stopped.
+- Both sides persist their recovery-critical state in SQLite. Dispatch, acknowledgements, output sequence numbers, and reconnect reconciliation must be idempotent and bounded.
+- Extend `packages/asyncapi/asyncapi.yaml` and regenerate protocol code; never hand-edit generated files.
+- The worker must not import `internal/runtime/` or `internal/station/`, and must not include Docker Compose orchestration.
+- Preserve local-only behavior and keep station integration distinct.
+
+The existing station protocol continues under the rules below:
 
 - **Strictly opt-in.** Daemon must boot, schedule, run, and serve UI with the integration disabled, unconfigured, or unreachable. Connection failures are logged, retried with backoff, and never user-visible as errors in the hot path.
 - **Protocol only via generated types.** Messages come from `packages/asyncapi/asyncapi.yaml`; `internal/generated/protocol/` is the only consumer-facing surface. Never hand-roll a message.
