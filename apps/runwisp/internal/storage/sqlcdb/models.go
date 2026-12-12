@@ -84,3 +84,37 @@ type TaskRegistration struct {
 	ResumedAt   *time.Time `json:"resumed_at"`
 	LastRunAt   *time.Time `json:"last_run_at"`
 }
+
+type Worker struct {
+	WorkerID             string     `json:"worker_id"`
+	Name                 string     `json:"name"`
+	Status               string     `json:"status"`
+	Version              string     `json:"version"`
+	Os                   string     `json:"os"`
+	Arch                 string     `json:"arch"`
+	Host                 string     `json:"host"`
+	BootID               string     `json:"boot_id"`
+	Concurrency          int64      `json:"concurrency"`
+	CapabilitiesJson     string     `json:"capabilities_json"`
+	SessionID            string     `json:"session_id"`
+	ConnectedAt          *time.Time `json:"connected_at"`
+	LastHeartbeatAt      *time.Time `json:"last_heartbeat_at"`
+	ActiveCount          int64      `json:"active_count"`
+	Capacity             int64      `json:"capacity"`
+	ActiveExecutionsJson string     `json:"active_executions_json"`
+	DisconnectedAt       *time.Time `json:"disconnected_at"`
+	DisconnectReason     string     `json:"disconnect_reason"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	InventoryBootID      string     `json:"inventory_boot_id"`
+	SessionCredentialID  string     `json:"session_credential_id"`
+}
+
+type WorkerCredential struct {
+	CredentialID string     `json:"credential_id"`
+	WorkerID     string     `json:"worker_id"`
+	TokenHash    []byte     `json:"token_hash"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastUsedAt   *time.Time `json:"last_used_at"`
+	RevokedAt    *time.Time `json:"revoked_at"`
+}

@@ -5,8 +5,8 @@ package server
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -157,9 +157,9 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 				})
 			}
 			_ = writeWorkerEnvelope(conn, "controller:goodbye", workerprotocol.ControllerGoodbye{
-				Code: "worker_already_connected",
+				Code:    "worker_already_connected",
 				Message: "this worker identity already has an active session; disconnect it before connecting another instance",
-				Retry: false,
+				Retry:   false,
 			})
 			_ = conn.Close(websocket.StatusPolicyViolation, "worker identity already connected")
 			return
@@ -183,11 +183,15 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 }
 
 func validWorkerProfileID(id string) bool {
-	if len(id) < 1 || len(id) > 128 { return false }
+	if len(id) < 1 || len(id) > 128 {
+		return false
+	}
 	for i, r := range id {
 		valid := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
 			(i > 0 && (r == '-' || r == '_' || r == '.'))
-		if !valid { return false }
+		if !valid {
+			return false
+		}
 	}
 	return true
 }
@@ -319,7 +323,10 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					return
 				}
 				if !watchdog.Stop() {
-					select { case <-watchdog.C: default: }
+					select {
+					case <-watchdog.C:
+					default:
+					}
 				}
 				watchdog.Reset(workerHeartbeatTimeout)
 			case "worker:pong":

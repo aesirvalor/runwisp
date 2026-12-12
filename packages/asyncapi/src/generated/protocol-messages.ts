@@ -1,13 +1,18 @@
 // Generated from asyncapi.yaml
 import { z } from "zod";
 
-/** WebSocket subprotocol a v1 daemon offers and a v1 station selects. */
+/** WebSocket subprotocol for the RunWisp daemon-to-Station protocol. */
 export const SUBPROTOCOL = "runwisp.v1";
+
+/** WebSocket subprotocol for the RunWisp controller-to-worker protocol. */
+export const WORKER_SUBPROTOCOL = "runwisp.worker.v1";
 
 /** Every frame; the message payload is `data`, validated per type below. */
 export const envelopeSchema = z.object({ "type": z.string(), "id": z.string().optional(), "replyTo": z.string().optional(), "error": z.object({ "code": z.string(), "message": z.string(), "retryable": z.boolean() }).optional(), "requires": z.array(z.string()).optional(), "data": z.unknown().optional() });
+export const workerEnvelopeSchema = z.object({ "type": z.string(), "id": z.string().optional(), "replyTo": z.string().optional(), "error": z.object({ "code": z.string(), "message": z.string(), "retryable": z.boolean() }).optional(), "data": z.unknown().optional() });
 
 export type Envelope = z.infer<typeof envelopeSchema>;
+export type WorkerEnvelope = z.infer<typeof workerEnvelopeSchema>;
 
 /** Payload (`data`) schemas of the frames a daemon sends, by type. */
 export const daemonToStationSchemas = {
@@ -45,4 +50,27 @@ export const stationToDaemonSchemas = {
   "service:remove": z.object({ "taskId": z.string().optional(), "taskName": z.string().optional() }),
   "agent:restart": z.unknown(),
   "agent:upgrade": z.object({ "version": z.string() })
+};
+
+/** Payload (`data`) schemas of the frames a worker sends, by type. */
+export const workerToControllerSchemas = {
+  "worker:hello": z.object({ "workerId": z.string(), "bootId": z.string(), "version": z.string(), "os": z.string(), "arch": z.string(), "host": z.string().optional(), "concurrency": z.number().int().min(1).max(1024), "capabilities": z.array(z.string()) }),
+  "worker:heartbeat": z.object({ "bootId": z.string(), "sentAtMs": z.number().int().min(1), "activeCount": z.number().int().nonnegative().max(1024), "capacity": z.number().int().min(1).max(1024), "activeExecutions": z.array(z.object({ "executionId": z.string(), "status": z.string() })) }),
+  "worker:pong": z.object({ "nonce": z.string(), "sentAtMs": z.number().int().min(1) }),
+  "worker:goodbye": z.object({ "reason": z.string() }),
+  "execution:accepted": z.object({ "runId": z.string(), "taskId": z.string(), "acceptedAtMs": z.number().int().min(1) }),
+  "execution:rejected": z.object({ "runId": z.string(), "taskId": z.string(), "code": z.string(), "message": z.string() }),
+  "execution:started": z.object({ "runId": z.string(), "taskId": z.string(), "startedAtMs": z.number().int().min(1) }),
+  "execution:output": z.object({ "runId": z.string(), "sequence": z.number().int().nonnegative(), "stream": z.string(), "data": z.string() }),
+  "execution:completed": z.object({ "runId": z.string(), "taskId": z.string(), "finishedAtMs": z.number().int().min(1), "status": z.string(), "exitCode": z.number().int().optional(), "lastOutputSequence": z.number().int().min(-1), "error": z.string().optional() })
+};
+
+/** Payload (`data`) schemas of the frames a controller sends, by type. */
+export const controllerToWorkerSchemas = {
+  "controller:welcome": z.object({ "workerId": z.string(), "sessionId": z.string(), "heartbeatIntervalMs": z.number().int().min(1000).max(300000), "heartbeatTimeoutMs": z.number().int().min(3000).max(900000), "maxFrameBytes": z.number().int().min(1024).max(16777216), "serverTimeMs": z.number().int().min(1) }),
+  "controller:ping": z.object({ "nonce": z.string(), "sentAtMs": z.number().int().min(1) }),
+  "controller:goodbye": z.object({ "code": z.string(), "message": z.string().optional(), "retry": z.boolean(), "retryAfterMs": z.number().int().nonnegative().max(3600000).optional() }),
+  "execution:dispatch": z.object({ "runId": z.string(), "taskId": z.string(), "taskName": z.string(), "script": z.string(), "workingDirectory": z.string().optional(), "timeoutMs": z.number().int().min(1).max(604800000).optional() }),
+  "execution:cancel": z.object({ "runId": z.string(), "reason": z.string().optional() }),
+  "execution:output:ack": z.object({ "runId": z.string(), "sequence": z.number().int().nonnegative() })
 };

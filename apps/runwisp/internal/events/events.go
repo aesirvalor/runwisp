@@ -17,20 +17,20 @@ import (
 type EventType string
 
 const (
-	EventRunCreated      EventType = "run.created"
-	EventRunStarted      EventType = "run.started"
-	EventRunCompleted    EventType = "run.completed"
-	EventRunFailed       EventType = "run.failed"
-	EventRunUpdated      EventType = "run.updated"
-	EventRunDeleted      EventType = "run.deleted"
-	EventRunLongRunning  EventType = "run.long_running"
-	EventLogLine         EventType = "log.line"
-	EventLogRegion       EventType = "log.region"
-	EventLogDiskPressure EventType = "log.disk_pressure"
-	EventServiceFatal    EventType = "service.fatal"
-	EventSystemSample    EventType = "system"
-	EventConfigStale     EventType = "config.stale"
-	EventTasksChanged    EventType = "tasks.changed"
+	EventRunCreated               EventType = "run.created"
+	EventRunStarted               EventType = "run.started"
+	EventRunCompleted             EventType = "run.completed"
+	EventRunFailed                EventType = "run.failed"
+	EventRunUpdated               EventType = "run.updated"
+	EventRunDeleted               EventType = "run.deleted"
+	EventRunLongRunning           EventType = "run.long_running"
+	EventLogLine                  EventType = "log.line"
+	EventLogRegion                EventType = "log.region"
+	EventLogDiskPressure          EventType = "log.disk_pressure"
+	EventServiceFatal             EventType = "service.fatal"
+	EventSystemSample             EventType = "system"
+	EventConfigStale              EventType = "config.stale"
+	EventTasksChanged             EventType = "tasks.changed"
 	EventWorkerConnectionRejected EventType = "worker.connection_rejected"
 )
 
@@ -67,15 +67,15 @@ type Event struct {
 }
 
 // eventData seals the EventData type set.
-func (RunEvent) eventData()             {}
-func (RunDeletedEvent) eventData()      {}
-func (LogLineEvent) eventData()         {}
-func (LogRegionEvent) eventData()       {}
-func (LogDiskPressureEvent) eventData() {}
-func (ServiceFatalEvent) eventData()    {}
-func (SystemSampleEvent) eventData()    {}
-func (ConfigStaleEvent) eventData()     {}
-func (TasksChangedEvent) eventData()    {}
+func (RunEvent) eventData()                      {}
+func (RunDeletedEvent) eventData()               {}
+func (LogLineEvent) eventData()                  {}
+func (LogRegionEvent) eventData()                {}
+func (LogDiskPressureEvent) eventData()          {}
+func (ServiceFatalEvent) eventData()             {}
+func (SystemSampleEvent) eventData()             {}
+func (ConfigStaleEvent) eventData()              {}
+func (TasksChangedEvent) eventData()             {}
 func (WorkerConnectionRejectedEvent) eventData() {}
 
 // SystemSampleEvent carries a periodic system resource snapshot pushed to live

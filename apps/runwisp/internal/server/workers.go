@@ -130,7 +130,7 @@ func (srv *Server) humaCreateWorker(ctx context.Context, input *WorkerCreateInpu
 	}
 	return &WorkerCredentialOutput{
 		CacheControl: "no-store",
-		Body: WorkerCredentialBody{WorkerID: workerID, CredentialID: credentialID, Token: token},
+		Body:         WorkerCredentialBody{WorkerID: workerID, CredentialID: credentialID, Token: token},
 	}, nil
 }
 
@@ -169,7 +169,7 @@ func (srv *Server) humaCreateWorkerCredential(ctx context.Context, input *Worker
 	}
 	return &WorkerCredentialOutput{
 		CacheControl: "no-store",
-		Body: WorkerCredentialBody{WorkerID: input.WorkerID, CredentialID: credentialID, Token: token},
+		Body:         WorkerCredentialBody{WorkerID: input.WorkerID, CredentialID: credentialID, Token: token},
 	}, nil
 }
 

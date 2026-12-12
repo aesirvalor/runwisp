@@ -24,11 +24,12 @@ type WorkerError struct {
 	Retryable bool   `json:"retryable"`
 }
 
-// First frame after the authenticated WebSocket upgrade. bootId is
-// generated once per worker process start, not persisted across restarts.
-// The credential determines workerId; the worker cannot claim another
-// identity in this payload.
+// First frame after the authenticated WebSocket upgrade. workerId names
+// a profile pre-registered by the Controller and must match the identity
+// bound to the bearer credential. bootId is generated once per worker
+// process start, not persisted across restarts.
 type WorkerHello struct {
+	WorkerID     string   `json:"workerId"`
 	BootID       string   `json:"bootId"`
 	Version      string   `json:"version"`
 	Os           string   `json:"os"`
@@ -38,6 +39,12 @@ type WorkerHello struct {
 	Capabilities []string `json:"capabilities"`
 }
 
+// heartbeatIntervalMs is the cadence for worker:heartbeat and
+// controller:ping. The controller sends controller:ping at least once
+// per interval; the worker replies with worker:pong. The worker closes
+// and reconnects if it receives no controller message within
+// heartbeatTimeoutMs. The controller independently marks the worker
+// offline if it receives no worker heartbeat within that timeout.
 type ControllerWelcome struct {
 	WorkerID            string `json:"workerId"`
 	SessionID           string `json:"sessionId"`
@@ -61,6 +68,7 @@ type WorkerExecutionRef struct {
 	Status      string `json:"status"`
 }
 
+// Periodic controller liveness probe; the worker must answer with worker:pong using the same nonce.
 type ControllerPing struct {
 	Nonce    string `json:"nonce"`
 	SentAtMs int64  `json:"sentAtMs"`
@@ -80,4 +88,90 @@ type ControllerGoodbye struct {
 	Message      string `json:"message,omitzero"`
 	Retry        bool   `json:"retry"`
 	RetryAfterMs int    `json:"retryAfterMs,omitzero"`
+}
+
+// One concrete run of a configured WorkerTask. runId is unique per
+// execution; taskId is the stable identity of the task definition.
+// The controller evaluates the task schedule and never sends a
+// schedule to the worker. script is a Bash-compatible script.
+type WorkerExecutionDispatch struct {
+	RunID            string `json:"runId"`
+	TaskID           string `json:"taskId"`
+	TaskName         string `json:"taskName"`
+	Script           string `json:"script"`
+	WorkingDirectory string `json:"workingDirectory,omitzero"`
+	TimeoutMs        int    `json:"timeoutMs,omitzero"`
+}
+
+// The worker has durably stored this run before acknowledging acceptance.
+type WorkerExecutionAccepted struct {
+	RunID        string `json:"runId"`
+	TaskID       string `json:"taskId"`
+	AcceptedAtMs int64  `json:"acceptedAtMs"`
+}
+
+type WorkerExecutionRejected struct {
+	RunID   string `json:"runId"`
+	TaskID  string `json:"taskId"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type WorkerExecutionStarted struct {
+	RunID       string `json:"runId"`
+	TaskID      string `json:"taskId"`
+	StartedAtMs int64  `json:"startedAtMs"`
+}
+
+type Stream string
+
+const (
+	StreamStdout Stream = "stdout"
+	StreamStderr Stream = "stderr"
+)
+
+var StreamValues = []Stream{StreamStdout, StreamStderr}
+
+// Output chunks are ordered per run and retained until acknowledged.
+type WorkerExecutionOutput struct {
+	RunID    string `json:"runId"`
+	Sequence int64  `json:"sequence"`
+	Stream   Stream `json:"stream"`
+	Data     string `json:"data"`
+}
+
+// Cumulative acknowledgement after output through sequence is durably stored.
+type WorkerExecutionOutputAck struct {
+	RunID    string `json:"runId"`
+	Sequence int64  `json:"sequence"`
+}
+
+type WorkerExecutionCancel struct {
+	RunID  string `json:"runId"`
+	Reason string `json:"reason,omitzero"`
+}
+
+type Status string
+
+const (
+	StatusSucceeded   Status = "succeeded"
+	StatusFailed      Status = "failed"
+	StatusCancelled   Status = "cancelled"
+	StatusTimedOut    Status = "timed_out"
+	StatusInterrupted Status = "interrupted"
+)
+
+var StatusValues = []Status{StatusSucceeded, StatusFailed, StatusCancelled, StatusTimedOut, StatusInterrupted}
+
+// Terminal process result. lastOutputSequence is the final queued
+// output sequence, or -1 when the run produced no output. The controller
+// waits for all chunks through this sequence before finalizing logs.
+type WorkerExecutionCompleted struct {
+	RunID              string `json:"runId"`
+	TaskID             string `json:"taskId"`
+	FinishedAtMs       int64  `json:"finishedAtMs"`
+	Status             Status `json:"status"`
+	ExitCode           int    `json:"exitCode,omitzero"`
+	LastOutputSequence int64  `json:"lastOutputSequence"`
+	Error              string `json:"error,omitzero"`
 }

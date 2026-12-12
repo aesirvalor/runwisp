@@ -70,7 +70,7 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	require.Equal(t, "boot-1", worker.InventoryBootID)
 	require.Equal(t, executions, worker.ActiveExecutions)
 	require.Equal(t, 1, worker.ActiveCount)
-	
+
 	require.ErrorIs(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-1", "boot-1", 0, 4, nil, now.Add(3*time.Second)), ErrWorkerSessionStale)
 	require.ErrorIs(t, db.DisconnectWorker(ctx, "worker-1", "session-1", "closed", now.Add(3*time.Second)), ErrWorkerSessionStale)
 	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-2", "boot-2", 0, 2, nil, now.Add(3*time.Second)))

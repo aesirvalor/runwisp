@@ -88,13 +88,13 @@ type Server struct {
 	logins          *loginThrottle
 	// apiTokenFailures counts wrong API tokens per client IP, shared by every
 	// route that accepts one so they all feed and honour one lockout.
-	apiTokenFailures *failureLimiter
+	apiTokenFailures         *failureLimiter
 	workerCredentialFailures *failureLimiter
-	proxyWarn        sync.Once // resolveClientIP's once-only untrusted-proxy warning
-	httpServer       *http.Server
-	unixServer       *http.Server
-	metricsServer    *http.Server
-	socketPath       string
+	proxyWarn                sync.Once // resolveClientIP's once-only untrusted-proxy warning
+	httpServer               *http.Server
+	unixServer               *http.Server
+	metricsServer            *http.Server
+	socketPath               string
 	// tlsCert/tlsKey, when both set, switch the main TCP listener to HTTPS via
 	// ServeTLS. Empty keeps the listener on plain HTTP. The Unix socket and the
 	// metrics listener are never wrapped (local-only / loopback-scrape).
@@ -124,7 +124,7 @@ type Server struct {
 
 type Options struct {
 	DB              storage.RunRepository
-	WorkerDB        storage.WorkerRepository // optional Controller-side worker persistence; normally the same SQLite database as DB
+	WorkerDB        storage.WorkerRepository       // optional Controller-side worker persistence; normally the same SQLite database as DB
 	NotificationDB  storage.NotificationRepository // required: /api/notifications routes are always registered
 	NotificationHub *inapp.Hub                     // optional; nil disables live notification events on /api/events/stream
 	TaskManager     runtime.TaskRunner

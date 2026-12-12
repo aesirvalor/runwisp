@@ -16,27 +16,27 @@ import (
 // WorkerRecord is the Controller's durable view of a registered Worker.
 // Credential material is deliberately absent.
 type WorkerRecord struct {
-	ID                 string
-	Name               string
-	Status             string
-	Version            string
-	OS                 string
-	Arch               string
-	Host               string
-	BootID             string
-	InventoryBootID    string
-	Concurrency        int
-	Capabilities       []string
-	SessionID          string
-	ConnectedAt        *time.Time
-	LastHeartbeatAt    *time.Time
-	ActiveCount        int
-	Capacity           int
-	ActiveExecutions   []WorkerExecutionRecord
-	DisconnectedAt     *time.Time
-	DisconnectReason   string
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID               string
+	Name             string
+	Status           string
+	Version          string
+	OS               string
+	Arch             string
+	Host             string
+	BootID           string
+	InventoryBootID  string
+	Concurrency      int
+	Capabilities     []string
+	SessionID        string
+	ConnectedAt      *time.Time
+	LastHeartbeatAt  *time.Time
+	ActiveCount      int
+	Capacity         int
+	ActiveExecutions []WorkerExecutionRecord
+	DisconnectedAt   *time.Time
+	DisconnectReason string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // WorkerExecutionRecord is the small inventory entry reported by a Worker.
@@ -154,11 +154,17 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, c
 		var status string
 		var credentialValid int
 		if err := db.db.QueryRowContext(ctx, `SELECT status, EXISTS(SELECT 1 FROM worker_credentials WHERE worker_id=? AND credential_id=? AND revoked_at IS NULL) FROM workers WHERE worker_id=?`, workerID, credentialID, workerID).Scan(&status, &credentialValid); err != nil {
-			if errors.Is(err, sql.ErrNoRows) { return ErrWorkerNotFound }
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrWorkerNotFound
+			}
 			return err
 		}
-		if credentialValid == 0 { return ErrWorkerCredentialInvalid }
-		if status == "online" { return ErrWorkerSessionActive }
+		if credentialValid == 0 {
+			return ErrWorkerCredentialInvalid
+		}
+		if status == "online" {
+			return ErrWorkerSessionActive
+		}
 		return ErrWorkerSessionStale
 	}
 	return nil
@@ -273,18 +279,31 @@ func scanWorker(row workerScanner) (*WorkerRecord, error) {
 	if err := json.Unmarshal([]byte(executions), &rec.ActiveExecutions); err != nil {
 		return nil, fmt.Errorf("decode worker execution inventory: %w", err)
 	}
-	if connected.Valid { t := connected.Time; rec.ConnectedAt = &t }
-	if heartbeat.Valid { t := heartbeat.Time; rec.LastHeartbeatAt = &t }
-	if disconnected.Valid { t := disconnected.Time; rec.DisconnectedAt = &t }
+	if connected.Valid {
+		t := connected.Time
+		rec.ConnectedAt = &t
+	}
+	if heartbeat.Valid {
+		t := heartbeat.Time
+		rec.LastHeartbeatAt = &t
+	}
+	if disconnected.Valid {
+		t := disconnected.Time
+		rec.DisconnectedAt = &t
+	}
 	return &rec, nil
 }
 
 func nonNilStrings(values []string) []string {
-	if values == nil { return []string{} }
+	if values == nil {
+		return []string{}
+	}
 	return values
 }
 
 func nonNilWorkerExecutions(values []WorkerExecutionRecord) []WorkerExecutionRecord {
-	if values == nil { return []WorkerExecutionRecord{} }
+	if values == nil {
+		return []WorkerExecutionRecord{}
+	}
 	return values
 }
