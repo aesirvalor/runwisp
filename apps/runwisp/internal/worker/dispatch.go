@@ -41,11 +41,34 @@ func (c *Connection) handleExecutionDispatch(ctx context.Context, payload []byte
 		return fmt.Errorf("persist dispatched run %q: %w", dispatch.RunID, err)
 	}
 
-	// A duplicate dispatch gets the original durable acceptance timestamp.
-	// It is never launched here, regardless of the record's current status.
-	return c.writeEnvelope(ctx, "execution:accepted", workerprotocol.WorkerExecutionAccepted{
-		RunID: dispatch.RunID, TaskID: dispatch.TaskID, AcceptedAtMs: record.AcceptedAt.UnixMilli(),
-	})
+	// A duplicate dispatch reports the existing durable state. It is never
+	// launched here, regardless of whether it is accepted, running, or terminal.
+	switch record.Status {
+	case RunStatusAccepted:
+		return c.writeEnvelope(ctx, "execution:accepted", workerprotocol.WorkerExecutionAccepted{
+			RunID: dispatch.RunID, TaskID: dispatch.TaskID, AcceptedAtMs: record.AcceptedAt.UnixMilli(),
+		})
+	case RunStatusRunning:
+		if record.StartedAt == nil {
+			return fmt.Errorf("running worker run %q has no started timestamp", dispatch.RunID)
+		}
+		return c.writeEnvelope(ctx, "execution:started", workerprotocol.WorkerExecutionStarted{
+			RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: record.StartedAt.UnixMilli(),
+		})
+	default:
+		if !isTerminalRunStatus(record.Status) || record.FinishedAt == nil {
+			return fmt.Errorf("worker run %q has invalid durable status %q", dispatch.RunID, record.Status)
+		}
+		var exitCode int
+		if record.ExitCode != nil {
+			exitCode = *record.ExitCode
+		}
+		return c.writeEnvelope(ctx, "execution:completed", workerprotocol.WorkerExecutionCompleted{
+			RunID: dispatch.RunID, TaskID: dispatch.TaskID,
+			FinishedAtMs: record.FinishedAt.UnixMilli(), Status: workerprotocol.Status(record.Status),
+			ExitCode: exitCode, LastOutputSequence: record.LastOutputSequence, Error: record.Error,
+		})
+	}
 }
 
 func validateDispatch(dispatch workerprotocol.WorkerExecutionDispatch) string {
