@@ -44,9 +44,9 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "build-host", sha256.Sum256([]byte("token")), now))
 
-	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "session-1", "boot-1", "1.2.3", "linux", "amd64", "build-host", 4, []string{"shell"}, now))
+	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "credential-1", "session-1", "boot-1", "1.2.3", "linux", "amd64", "build-host", 4, []string{"shell"}, now))
 	executions := []WorkerExecutionRecord{{ExecutionID: "exec-1", Status: "running"}}
-	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "session-1", "boot-1", 1, 4, executions, now.Add(time.Second)))
+	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-1", "boot-1", 1, 4, executions, now.Add(time.Second)))
 
 	worker, err := db.GetWorker(ctx, "worker-1")
 	require.NoError(t, err)
@@ -57,7 +57,7 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	require.Equal(t, []string{"shell"}, worker.Capabilities)
 
 	// A reconnect supersedes the previous session and changes boot identity.
-	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "session-2", "boot-2", "1.2.3", "linux", "amd64", "build-host", 2, nil, now.Add(2*time.Second)))
+	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "credential-1", "session-2", "boot-2", "1.2.3", "linux", "amd64", "build-host", 2, nil, now.Add(2*time.Second)))
 	worker, err = db.GetWorker(ctx, "worker-1")
 	require.NoError(t, err)
 	// The new session has boot-2, but its persisted inventory is still the
@@ -69,7 +69,7 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	
 	require.ErrorIs(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "session-1", "boot-1", 0, 4, nil, now.Add(3*time.Second)), ErrWorkerSessionStale)
 	require.ErrorIs(t, db.DisconnectWorker(ctx, "worker-1", "session-1", "closed", now.Add(3*time.Second)), ErrWorkerSessionStale)
-	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "session-2", "boot-2", 0, 2, nil, now.Add(3*time.Second)))
+	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-2", "boot-2", 0, 2, nil, now.Add(3*time.Second)))
 	worker, err = db.GetWorker(ctx, "worker-1")
 	require.NoError(t, err)
 	require.Equal(t, "boot-2", worker.InventoryBootID)
@@ -93,13 +93,27 @@ func TestWorkerRegistrationRejectsInvalidMetadataAndMissingIdentity(t *testing.T
 	defer db.Close()
 	ctx := context.Background()
 	now := time.Now()
-	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "session", "boot", "1", "linux", "amd64", "", 1, nil, now))
+	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "missing-credential", "session", "boot", "1", "linux", "amd64", "", 1, nil, now))
 	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "session", "boot", "1", "linux", "amd64", "", 0, nil, now))
 	require.ErrorIs(t, db.RegisterWorkerSession(ctx, "missing", "session", "boot", "1", "linux", "amd64", "", 1, nil, now), ErrWorkerNotFound)
 
 	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
-	err = db.UpdateWorkerHeartbeat(ctx, "worker-1", "not-current", "boot", 0, 1, nil, now)
+	err = db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "not-current", "boot", 0, 1, nil, now)
 	require.True(t, errors.Is(err, ErrWorkerSessionStale))
+}
+
+func TestRevokedCredentialCannotKeepWorkerSessionAlive(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	token := "rwk_session_token"
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte(token)), now))
+	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "credential-1", "session-1", "boot-1", "1", "linux", "amd64", "", 1, nil, now))
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-1", "credential-1", now.Add(time.Second)))
+	err = db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-1", "boot-1", 0, 1, nil, now.Add(2*time.Second))
+	require.ErrorIs(t, err, ErrWorkerCredentialInvalid)
 }
 
 func TestListWorkersReturnsEmptySlice(t *testing.T) {
