@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,5 +152,56 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 	}
 	if err := <-serverDone; err != nil {
 		t.Fatalf("server session: %v", err)
+	}
+}
+
+
+func TestRunDetectsUnresponsiveController(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+			Subprotocols: []string{workerSubprotocol},
+		})
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+
+		_, _, err = conn.Read(r.Context()) // worker:hello
+		if err != nil {
+			return
+		}
+		welcomeData, _ := json.Marshal(workerprotocol.ControllerWelcome{
+			WorkerID: "worker-1", SessionID: "session-1",
+			HeartbeatIntervalMs: 50, HeartbeatTimeoutMs: 180,
+			MaxFrameBytes: 64 * 1024, ServerTimeMs: time.Now().UnixMilli(),
+		})
+		welcome, _ := json.Marshal(workerprotocol.WorkerEnvelope{Type: "controller:welcome", Data: welcomeData})
+		if err := conn.Write(r.Context(), websocket.MessageText, welcome); err != nil {
+			return
+		}
+
+		// Keep the connection open but deliberately never send controller:ping.
+		<-time.After(500 * time.Millisecond)
+	}))
+	defer server.Close()
+
+	serverURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := connect(context.Background(), Config{
+		ControllerURL: serverURL, Credential: "test-token", Version: "test", Concurrency: 1,
+	}, server.Client())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	started := time.Now()
+	err = connection.Run(context.Background(), nil)
+	if err == nil || !strings.Contains(err.Error(), "controller heartbeat timeout") {
+		t.Fatalf("Run error = %v, want controller heartbeat timeout", err)
+	}
+	if elapsed := time.Since(started); elapsed > 400*time.Millisecond {
+		t.Fatalf("heartbeat timeout took %s, want it to fire promptly", elapsed)
 	}
 }
