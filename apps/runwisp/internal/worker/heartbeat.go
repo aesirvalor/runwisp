@@ -204,7 +204,13 @@ func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) 
 		if c.RunStore == nil {
 			return fmt.Errorf("worker run store is not configured")
 		}
-		return c.RunStore.AcknowledgeOutput(ctx, ack.RunID, ack.Sequence)
+		if err := c.RunStore.AcknowledgeOutput(ctx, ack.RunID, ack.Sequence); err != nil {
+			return err
+		}
+		if c.Manager != nil {
+			return c.Manager.ReplayPendingOutput(ctx, c)
+		}
+		return nil
 	case "controller:goodbye":
 		var goodbye workerprotocol.ControllerGoodbye
 		if len(envelope.Data) == 0 {
