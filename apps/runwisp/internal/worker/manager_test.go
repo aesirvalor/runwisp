@@ -181,3 +181,67 @@ func TestManagerShutdownMarksActiveExecutionInterrupted(t *testing.T) {
 		t.Fatalf("shutdown status = %q, want interrupted", record.Status)
 	}
 }
+
+func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+
+	firstConn, firstMessages := newManagerTestConnection(t)
+	manager.AttachSession(firstConn)
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-reconnect", TaskID: "task-1", TaskName: "Reconnect test",
+		Script: "sleep 0.1; printf 'offline-output'",
+	}
+	payload, _ := json.Marshal(dispatch)
+	if err := firstConn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if message := nextManagerMessage(t, firstMessages); message.Type != "execution:accepted" {
+		t.Fatalf("first message = %q, want accepted", message.Type)
+	}
+	if message := nextManagerMessage(t, firstMessages); message.Type != "execution:started" {
+		t.Fatalf("second message = %q, want started", message.Type)
+	}
+	manager.DetachSession(firstConn)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		record, err := store.GetRun(context.Background(), dispatch.RunID)
+		if err != nil { t.Fatal(err) }
+		if isTerminalRunStatus(record.Status) { break }
+		if time.Now().After(deadline) { t.Fatal("execution did not finish while controller was disconnected") }
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	secondConn, secondMessages := newManagerTestConnection(t)
+	manager.AttachSession(secondConn)
+	if err := manager.ReplayPendingOutput(context.Background(), secondConn); err != nil {
+		t.Fatalf("replay output: %v", err)
+	}
+	if err := manager.ReplayCompleted(context.Background(), secondConn); err != nil {
+		t.Fatalf("replay completion: %v", err)
+	}
+
+	seenOutput, seenCompletion := false, false
+	for !seenOutput || !seenCompletion {
+		message := nextManagerMessage(t, secondMessages)
+		switch message.Type {
+		case "execution:output":
+			var output workerprotocol.WorkerExecutionOutput
+			if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+			if output.Data != "offline-output" || output.Sequence != 0 {
+				t.Fatalf("unexpected replayed output: %+v", output)
+			}
+			seenOutput = true
+		case "execution:completed":
+			var completed workerprotocol.WorkerExecutionCompleted
+			if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+			if completed.RunID != dispatch.RunID || completed.Status != workerprotocol.StatusSucceeded {
+				t.Fatalf("unexpected replayed completion: %+v", completed)
+			}
+			seenCompletion = true
+		}
+	}
+}
