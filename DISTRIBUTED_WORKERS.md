@@ -65,7 +65,7 @@ Exactly-once execution cannot be guaranteed across arbitrary machine and network
 
 ## Security
 
-A worker credential authorizes one worker identity and must be revocable/rotatable. Require authenticated encrypted transport (WSS in production), reject dispatches not authorized for that worker, validate protocol version and payload bounds, and never log credentials. Treat the controller as a privileged remote-code authority: a compromised controller credential can execute commands on the worker. Document this clearly.
+The Controller owns named Worker profiles. An operator registers a profile with a stable Worker ID (for example `worker-postgresbackup-cluster1`) and issues its credential. The Worker must configure both `RUNWISP_WORKER_ID` and `RUNWISP_WORKER_TOKEN`; the ID in `worker:hello` must match the profile bound to the credential. A profile accepts at most one active session: a second session is rejected without replacing the existing one, and the old session must be offline before another instance can connect. Different Worker IDs may share an IP address. Credentials must be revocable/rotatable. Require authenticated encrypted transport (WSS in production), reject dispatches not authorized for that worker, validate protocol version and payload bounds, and never log credentials. Treat the controller as a privileged remote-code authority: a compromised controller credential can execute commands on the worker. Document this clearly.
 
 ## Delivery milestones
 
