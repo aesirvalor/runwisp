@@ -86,6 +86,20 @@ type RunRepository interface {
 	Close() error
 }
 
+// WorkerRepository defines durable Controller-side worker identity, credential,
+// and connection-session persistence. Credential plaintext is never stored.
+type WorkerRepository interface {
+	CreateWorker(ctx context.Context, workerID, credentialID, name string, tokenHash [sha256.Size]byte, now time.Time) error
+	AuthenticateWorkerCredential(ctx context.Context, token string) (WorkerCredentialRecord, error)
+	RevokeWorkerCredential(ctx context.Context, credentialID string, now time.Time) error
+	RegisterWorkerSession(ctx context.Context, workerID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error
+	UpdateWorkerHeartbeat(ctx context.Context, workerID, sessionID, bootID string, activeCount, capacity int, active []WorkerExecutionRecord, now time.Time) error
+	DisconnectWorker(ctx context.Context, workerID, sessionID, reason string, now time.Time) error
+	MarkWorkerOfflineIfHeartbeatExpired(ctx context.Context, workerID, sessionID string, cutoff, now time.Time) (bool, error)
+	GetWorker(ctx context.Context, workerID string) (*WorkerRecord, error)
+	ListWorkers(ctx context.Context) ([]WorkerRecord, error)
+}
+
 // PendingLogUploadRepository records the station executions whose log still
 // has to be archived, so archival resumes after a crash or a reconnect.
 type PendingLogUploadRepository interface {
