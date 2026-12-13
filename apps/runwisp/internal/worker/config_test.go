@@ -102,7 +102,7 @@ func TestLoadConfigDefaultsWorkerStatePath(t *testing.T) {
 	t.Setenv("RUNWISP_WORKER_STATE_PATH", "")
 	cfg, err := LoadConfig("1.0.0")
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(cfg.StatePath, filepath.Join("runwisp", "worker.db")))
+	assert.True(t, strings.HasSuffix(cfg.StatePath, filepath.Join("runwisp", "workers", "worker-default-state", "worker.db")))
 }
 
 func TestLoadConfigRequiresWorkerID(t *testing.T) {
