@@ -120,12 +120,13 @@ func TestRecoverAfterRestartInterruptsRunsWithoutReplaying(t *testing.T) {
 
 	// A redelivered dispatch with the same RunID returns the interrupted
 	// record; it does not transition it back to accepted or execute again.
-	record, created, err := store.AcceptRun(ctx, "run-3", "task-3", "long task", "boot-new", time.Now())
+	duplicate, created, err := store.AcceptRun(ctx, "run-3", "task-3", "long task", "boot-new", time.Now())
 	require.NoError(t, err)
 	assert.False(t, created)
-	assert.Equal(t, RunStatusInterrupted, record.Status)
-	assert.Equal(t, "boot-old", record.BootID)
-	require.ErrorIs(t, store.AppendOutput(ctx, "run-3", "stdout", []byte("must not append")), ErrRunNotActive)
+	assert.Equal(t, RunStatusInterrupted, duplicate.Status)
+	assert.Equal(t, "boot-old", duplicate.BootID)
+	_, err = store.AppendOutput(ctx, "run-3", "stdout", []byte("must not append"))
+	require.ErrorIs(t, err, ErrRunNotActive)
 }
 
 func TestRunStoreRejectsCompletionUntilOutputSequenceIsDurable(t *testing.T) {
