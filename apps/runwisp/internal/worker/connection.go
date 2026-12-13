@@ -27,8 +27,10 @@ const (
 // Connection is an authenticated Worker session after the Controller has
 // accepted the worker:hello handshake.
 type Connection struct {
-	Conn    *websocket.Conn
-	Welcome workerprotocol.ControllerWelcome
+	Conn        *websocket.Conn
+	Welcome     workerprotocol.ControllerWelcome
+	BootID      string
+	Concurrency int
 }
 
 // Connect opens the authenticated WebSocket and completes the initial
@@ -117,7 +119,7 @@ func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connect
 		if welcome.WorkerID == "" || welcome.SessionID == "" {
 			return closeOnError(fmt.Errorf("controller welcome is missing workerId or sessionId"))
 		}
-		return &Connection{Conn: conn, Welcome: welcome}, nil
+		return &Connection{Conn: conn, Welcome: welcome, BootID: hello.BootID, Concurrency: cfg.Concurrency}, nil
 	case "controller:goodbye":
 		var goodbye workerprotocol.ControllerGoodbye
 		if err := json.Unmarshal(envelope.Data, &goodbye); err != nil {
