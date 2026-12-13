@@ -19,6 +19,7 @@ const (
 // Config contains the settings needed by the standalone worker process.
 // Credentials are read from the environment and are never included in URLs.
 type Config struct {
+	WorkerID      string
 	ControllerURL *url.URL
 	Credential    string
 	Version       string
@@ -30,8 +31,18 @@ type Config struct {
 // support opt-in on hosts that only run the controller.
 func LoadConfig(version string) (Config, error) {
 	credential := strings.TrimSpace(os.Getenv("RUNWISP_WORKER_TOKEN"))
-	if credential == "" {
+	workerID := strings.TrimSpace(os.Getenv("RUNWISP_WORKER_ID"))
+	if credential == "" && workerID == "" {
 		return Config{}, nil
+	}
+	if workerID == "" {
+		return Config{}, fmt.Errorf("RUNWISP_WORKER_ID is required when RUNWISP_WORKER_TOKEN is set")
+	}
+	if !validWorkerID(workerID) {
+		return Config{}, fmt.Errorf("RUNWISP_WORKER_ID must contain 1-128 letters, digits, dots, underscores, or hyphens and start with a letter or digit")
+	}
+	if credential == "" {
+		return Config{}, fmt.Errorf("RUNWISP_WORKER_TOKEN is required when RUNWISP_WORKER_ID is set")
 	}
 
 	rawURL := strings.TrimSpace(os.Getenv("RUNWISP_CONTROLLER_URL"))
@@ -71,6 +82,7 @@ func LoadConfig(version string) (Config, error) {
 	}
 
 	return Config{
+		WorkerID:      workerID,
 		ControllerURL: controllerURL,
 		Credential:    credential,
 		Version:       version,
@@ -95,4 +107,18 @@ func (cfg Config) WebSocketURL() string {
 	u.RawQuery = ""
 	u.Fragment = ""
 	return u.String()
+}
+
+func validWorkerID(id string) bool {
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for i, r := range id {
+		valid := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			r >= '0' && r <= '9' || (i > 0 && (r == '-' || r == '_' || r == '.'))
+		if !valid {
+			return false
+		}
+	}
+	return true
 }
