@@ -6,11 +6,36 @@ package worker
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 )
+
+func TestInitializeWorkerRecoversRunsOnceAndCreatesStableBootID(t *testing.T) {
+	ctx := context.Background()
+	statePath := filepath.Join(t.TempDir(), "worker.db")
+	store, err := OpenRunStore(statePath)
+	if err != nil { t.Fatal(err) }
+	_, _, err = store.AcceptRun(ctx, "old-run", "task-1", "nightly backup", "old-boot", time.Now())
+	if err != nil { t.Fatal(err) }
+	if err := store.MarkRunStarted(ctx, "old-run", time.Now()); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+
+	cfg, store, err := initializeWorker(ctx, Config{StatePath: statePath})
+	if err != nil { t.Fatal(err) }
+	record, err := store.GetRun(ctx, "old-run")
+	if err != nil { t.Fatal(err) }
+	if record.Status != RunStatusInterrupted { t.Fatalf("recovered run status = %q, want interrupted", record.Status) }
+	if len(cfg.BootID) != 32 { t.Fatalf("boot ID length = %d, want 32 hex characters", len(cfg.BootID)) }
+	if err := store.Close(); err != nil { t.Fatal(err) }
+
+	cfg2, store2, err := initializeWorker(ctx, Config{StatePath: statePath})
+	if err != nil { t.Fatal(err) }
+	defer store2.Close()
+	if cfg2.BootID == cfg.BootID { t.Fatal("new worker process reused the previous boot ID") }
+}
 
 func TestRunRetriesConnectionFailuresUntilCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
