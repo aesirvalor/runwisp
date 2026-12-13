@@ -177,6 +177,24 @@ func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) 
 		})
 	case "execution:dispatch":
 		return c.handleExecutionDispatch(ctx, envelope.Data)
+	case "execution:cancel":
+		var cancel workerprotocol.WorkerExecutionCancel
+		if err := json.Unmarshal(envelope.Data, &cancel); err != nil || cancel.RunID == "" {
+			return fmt.Errorf("decode execution cancellation: invalid payload")
+		}
+		if c.Manager == nil || !c.Manager.Cancel(cancel.RunID) {
+			return nil
+		}
+		return nil
+	case "execution:output:ack":
+		var ack workerprotocol.WorkerExecutionOutputAck
+		if err := json.Unmarshal(envelope.Data, &ack); err != nil || ack.RunID == "" {
+			return fmt.Errorf("decode execution output acknowledgement: invalid payload")
+		}
+		if c.RunStore == nil {
+			return fmt.Errorf("worker run store is not configured")
+		}
+		return c.RunStore.AcknowledgeOutput(ctx, ack.RunID, ack.Sequence)
 	case "controller:goodbye":
 		var goodbye workerprotocol.ControllerGoodbye
 		if len(envelope.Data) == 0 {
