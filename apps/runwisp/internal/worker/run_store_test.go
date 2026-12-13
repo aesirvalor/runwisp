@@ -162,3 +162,47 @@ func TestRunStoreValidatesOutputChunkBounds(t *testing.T) {
 	_, err = store.AppendOutput(ctx, "run-5", "stdout", make([]byte, maxOutputChunkBytes+1))
 	require.ErrorIs(t, err, ErrOutputSequenceLimit)
 }
+
+
+func TestRunStorePersistsCompletionAcknowledgement(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "worker.db")
+	store, err := OpenRunStore(path)
+	require.NoError(t, err)
+
+	_, created, err := store.AcceptRun(ctx, "run-completion-ack", "task-ack", "ack test", "boot-1", time.Now())
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NoError(t, store.MarkRunCompleted(ctx, "run-completion-ack", RunStatusSucceeded, time.Now(), nil, "", -1))
+
+	pending, err := store.ListPendingCompletions(ctx)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, "run-completion-ack", pending[0].RunID)
+
+	require.ErrorIs(t, store.AcknowledgeCompletion(ctx, "run-completion-ack", "wrong-task"), ErrRunIDConflict)
+	require.NoError(t, store.AcknowledgeCompletion(ctx, "run-completion-ack", "task-ack"))
+	require.NoError(t, store.AcknowledgeCompletion(ctx, "run-completion-ack", "task-ack"))
+	pending, err = store.ListPendingCompletions(ctx)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	require.NoError(t, store.Close())
+
+	// The acknowledgement survives a Worker process restart.
+	store, err = OpenRunStore(path)
+	require.NoError(t, err)
+	defer store.Close()
+	record, err := store.GetRun(ctx, "run-completion-ack")
+	require.NoError(t, err)
+	require.NotNil(t, record.CompletionAckedAt)
+	pending, err = store.ListPendingCompletions(ctx)
+	require.NoError(t, err)
+	require.Empty(t, pending)
+}
+
+func TestRunStoreDoesNotAcknowledgeActiveCompletion(t *testing.T) {
+	store := openTestRunStore(t)
+	_, _, err := store.AcceptRun(context.Background(), "run-active-ack", "task-active", "active", "boot-1", time.Now())
+	require.NoError(t, err)
+	require.ErrorIs(t, store.AcknowledgeCompletion(context.Background(), "run-active-ack", "task-active"), ErrRunNotActive)
+}
