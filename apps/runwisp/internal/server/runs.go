@@ -244,6 +244,9 @@ func (srv *Server) registerProtectedHumaRoutes(r chi.Router) {
 		Tags:        []string{"Logs"},
 	}, srv.humaSearchLogs)
 
+	if srv.workerDB != nil {
+		srv.registerWorkerManagementRoutes(protectedAPI)
+	}
 	srv.registerLocalCredentialsRoute(protectedAPI)
 	srv.registerViewerPasswordRoute(protectedAPI)
 	srv.registerCreateLaunchTicketRoute(protectedAPI)
