@@ -300,3 +300,89 @@ func TestWorkerExecutionLifecycleMessagesPersistBeforeOutputAck(t *testing.T) {
 		return getErr == nil && rec.Status == "succeeded" && rec.FinishedAt != nil
 	}, time.Second, 10*time.Millisecond)
 }
+
+
+// Completion metadata is acknowledged independently from output delivery. The
+// Worker may discard the completion outbox entry while output chunks remain
+// retained and are delivered/retried using their own cumulative ACK.
+func TestWorkerCompletionAckIsIndependentOfOutstandingOutput(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	token := "rwk_completion_output_independent"
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(context.Background(), "worker-1", "credential-1", "build-host", sha256.Sum256([]byte(token)), now))
+	_, created, err := workerDB.CreateDispatchedWorkerExecution(context.Background(), "worker-1", "run-independent", "task-1", "backup", now)
+	require.NoError(t, err)
+	require.True(t, created)
+
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+	httpServer := httptest.NewServer(s.router)
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws", &websocket.DialOptions{
+		HTTPHeader: headers, Subprotocols: []string{workerSubprotocol},
+	})
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	send := func(messageType string, payload any) {
+		t.Helper()
+		data, marshalErr := json.Marshal(payload)
+		require.NoError(t, marshalErr)
+		frame, marshalErr := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: data})
+		require.NoError(t, marshalErr)
+		require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	}
+	readEnvelope := func() workerprotocol.WorkerEnvelope {
+		t.Helper()
+		_, payload, readErr := conn.Read(ctx)
+		require.NoError(t, readErr)
+		var envelope workerprotocol.WorkerEnvelope
+		require.NoError(t, json.Unmarshal(payload, &envelope))
+		return envelope
+	}
+
+	send("worker:hello", workerprotocol.WorkerHello{
+		WorkerID: "worker-1", BootID: "boot-1", Version: "1.0.0", Os: "linux", Arch: "amd64",
+		Host: "build-host", Concurrency: 2, Capabilities: []string{},
+	})
+	require.Equal(t, "controller:welcome", readEnvelope().Type)
+
+	completion := workerprotocol.WorkerExecutionCompleted{
+		RunID: "run-independent", TaskID: "task-1", FinishedAtMs: now.Add(time.Second).UnixMilli(),
+		Status: workerprotocol.StatusSucceeded, LastOutputSequence: 1,
+	}
+	send("execution:completed", completion)
+	completionAck := readEnvelope()
+	require.Equal(t, "execution:completed:ack", completionAck.Type)
+
+	record, err := workerDB.GetWorkerExecution(context.Background(), "worker-1", "run-independent")
+	require.NoError(t, err)
+	require.Equal(t, "completing", record.Status)
+	require.Equal(t, int64(-1), record.LastOutputSequence)
+
+	for sequence, content := range []string{"first chunk", "second chunk"} {
+		send("execution:output", workerprotocol.WorkerExecutionOutput{
+			RunID: "run-independent", Sequence: int64(sequence),
+			Stream: workerprotocol.StreamStdout, Data: content,
+		})
+		outputAck := readEnvelope()
+		require.Equal(t, "execution:output:ack", outputAck.Type)
+		var ack workerprotocol.WorkerExecutionOutputAck
+		require.NoError(t, json.Unmarshal(outputAck.Data, &ack))
+		require.Equal(t, int64(sequence), ack.Sequence)
+	}
+
+	record, err = workerDB.GetWorkerExecution(context.Background(), "worker-1", "run-independent")
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", record.Status)
+	require.Equal(t, int64(1), record.LastOutputSequence)
+
+	// If the completion ACK was lost on the previous connection, replaying
+	// the same completion is idempotent and produces another ACK.
+	send("execution:completed", completion)
+	require.Equal(t, "execution:completed:ack", readEnvelope().Type)
+}
