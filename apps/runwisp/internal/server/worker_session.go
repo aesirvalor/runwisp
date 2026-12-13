@@ -300,6 +300,81 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				return
 			}
 			switch envelope.Type {
+			case "execution:accepted":
+				var accepted workerprotocol.WorkerExecutionAccepted
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &accepted) != nil ||
+					!validWorkerExecutionIdentity(accepted.RunID, accepted.TaskID) || accepted.AcceptedAtMs <= 0 {
+					reason = "invalid_execution_accepted"
+					return
+				}
+				if err := srv.workerDB.AcceptWorkerExecution(parent, workerID, accepted.RunID, accepted.TaskID, time.UnixMilli(accepted.AcceptedAtMs).UTC()); err != nil {
+					reason = "execution_acceptance_persistence_failed"
+					return
+				}
+			case "execution:rejected":
+				var rejected workerprotocol.WorkerExecutionRejected
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &rejected) != nil ||
+					!validWorkerExecutionIdentity(rejected.RunID, rejected.TaskID) || rejected.Code == "" || len(rejected.Code) > 64 || len(rejected.Message) > 4096 {
+					reason = "invalid_execution_rejected"
+					return
+				}
+				if err := srv.workerDB.RejectWorkerExecution(parent, workerID, rejected.RunID, rejected.TaskID, rejected.Code, rejected.Message, time.Now().UTC()); err != nil {
+					reason = "execution_rejection_persistence_failed"
+					return
+				}
+			case "execution:started":
+				var started workerprotocol.WorkerExecutionStarted
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &started) != nil ||
+					!validWorkerExecutionIdentity(started.RunID, started.TaskID) || started.StartedAtMs <= 0 {
+					reason = "invalid_execution_started"
+					return
+				}
+				if err := srv.workerDB.StartWorkerExecution(parent, workerID, started.RunID, started.TaskID, time.UnixMilli(started.StartedAtMs).UTC()); err != nil {
+					reason = "execution_start_persistence_failed"
+					return
+				}
+			case "execution:output":
+				var output workerprotocol.WorkerExecutionOutput
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &output) != nil ||
+					!validWorkerRunID(output.RunID) || output.Sequence < 0 ||
+					(output.Stream != workerprotocol.StreamStdout && output.Stream != workerprotocol.StreamStderr) ||
+					len(output.Data) == 0 || len(output.Data) > 64<<10 {
+					reason = "invalid_execution_output"
+					return
+				}
+				record, err := srv.workerDB.GetWorkerExecution(parent, workerID, output.RunID)
+				if err != nil {
+					reason = "execution_output_lookup_failed"
+					return
+				}
+				ackSequence, err := srv.workerDB.AppendWorkerExecutionOutput(parent, workerID, output.RunID, record.TaskID, storage.WorkerExecutionOutputChunk{
+					Sequence: output.Sequence, Stream: string(output.Stream), Data: output.Data,
+				}, time.Now().UTC())
+				if err != nil {
+					reason = "execution_output_persistence_failed"
+					return
+				}
+				if err := writeWorkerEnvelope(conn, "execution:output:ack", workerprotocol.WorkerExecutionOutputAck{
+					RunID: output.RunID, Sequence: ackSequence,
+				}); err != nil {
+					reason = "execution_output_ack_failed"
+					return
+				}
+			case "execution:completed":
+				var completed workerprotocol.WorkerExecutionCompleted
+				var optionalFields struct { ExitCode *int `json:"exitCode"` }
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &completed) != nil || json.Unmarshal(envelope.Data, &optionalFields) != nil ||
+					!validWorkerExecutionIdentity(completed.RunID, completed.TaskID) || completed.FinishedAtMs <= 0 || completed.LastOutputSequence < -1 ||
+					!validWorkerExecutionStatus(string(completed.Status)) || len(completed.Error) > 16<<10 {
+					reason = "invalid_execution_completed"
+					return
+				}
+				if err := srv.workerDB.CompleteWorkerExecution(parent, workerID, completed.RunID, completed.TaskID,
+					string(completed.Status), time.UnixMilli(completed.FinishedAtMs).UTC(), optionalFields.ExitCode,
+					completed.Error, completed.LastOutputSequence); err != nil {
+					reason = "execution_completion_persistence_failed"
+					return
+				}
 			case "worker:heartbeat":
 				var heartbeat workerprotocol.WorkerHeartbeat
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &heartbeat) != nil || heartbeat.ActiveExecutions == nil || !validWorkerHeartbeat(heartbeat, bootID) {
@@ -379,6 +454,24 @@ func validWorkerHeartbeat(heartbeat workerprotocol.WorkerHeartbeat, bootID strin
 		seen[execution.ExecutionID] = struct{}{}
 	}
 	return true
+}
+
+
+func validWorkerRunID(runID string) bool {
+	return runID != "" && len(runID) <= 128
+}
+
+func validWorkerExecutionIdentity(runID, taskID string) bool {
+	return validWorkerRunID(runID) && taskID != "" && len(taskID) <= 128
+}
+
+func validWorkerExecutionStatus(status string) bool {
+	switch status {
+	case "succeeded", "failed", "cancelled", "timed_out", "interrupted":
+		return true
+	default:
+		return false
+	}
 }
 
 // workerPayloadObject rejects absent, null, and non-object payloads before decoding.
