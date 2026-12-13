@@ -58,8 +58,22 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 
 	// A reconnect supersedes the previous session and changes boot identity.
 	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "session-2", "boot-2", "1.2.3", "linux", "amd64", "build-host", 2, nil, now.Add(2*time.Second)))
+	worker, err = db.GetWorker(ctx, "worker-1")
+	require.NoError(t, err)
+	// The new session has boot-2, but its persisted inventory is still the
+	// last complete snapshot from boot-1 until boot-2 sends its first heartbeat.
+	require.Equal(t, "boot-2", worker.BootID)
+	require.Equal(t, "boot-1", worker.InventoryBootID)
+	require.Equal(t, executions, worker.ActiveExecutions)
+	require.Equal(t, 1, worker.ActiveCount)
+	
 	require.ErrorIs(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "session-1", "boot-1", 0, 4, nil, now.Add(3*time.Second)), ErrWorkerSessionStale)
 	require.ErrorIs(t, db.DisconnectWorker(ctx, "worker-1", "session-1", "closed", now.Add(3*time.Second)), ErrWorkerSessionStale)
+	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "session-2", "boot-2", 0, 2, nil, now.Add(3*time.Second)))
+	worker, err = db.GetWorker(ctx, "worker-1")
+	require.NoError(t, err)
+	require.Equal(t, "boot-2", worker.InventoryBootID)
+	require.Empty(t, worker.ActiveExecutions)
 
 	changed, err := db.MarkWorkerOfflineIfHeartbeatExpired(ctx, "worker-1", "session-2", now.Add(3*time.Second), now.Add(4*time.Second))
 	require.True(t, changed)
