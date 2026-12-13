@@ -52,10 +52,14 @@ func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, r
 		return nil, false, fmt.Errorf("worker id, run id, task id, and task name are required")
 	}
 	now := acceptedAt.UTC().UnixMilli()
-	_, err := db.db.ExecContext(ctx, `INSERT INTO worker_executions
+	result, err := db.db.ExecContext(ctx, `INSERT INTO worker_executions
 		(run_id, worker_id, task_id, task_name, status, accepted_at_ms, updated_at_ms)
 		VALUES (?, ?, ?, ?, 'accepted', ?, ?)
 		ON CONFLICT(run_id) DO NOTHING`, runID, workerID, taskID, taskName, now, now)
+	if err != nil {
+		return nil, false, err
+	}
+	inserted, err := result.RowsAffected()
 	if err != nil {
 		return nil, false, err
 	}
@@ -66,8 +70,7 @@ func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, r
 	if rec.TaskID != taskID {
 		return nil, false, ErrWorkerExecutionConflict
 	}
-	created := rec.AcceptedAt.UnixMilli() == now && rec.Status == "accepted" && rec.LastOutputSequence == -1
-	return rec, created, nil
+	return rec, inserted == 1, nil
 }
 
 // StartWorkerExecution records the start transition without moving a terminal
@@ -139,6 +142,9 @@ func (db *SQLiteDatabase) AppendWorkerExecutionOutput(ctx context.Context, worke
 	}
 	if status != "running" && status != "completing" && status != "accepted" {
 		return -1, ErrWorkerExecutionState
+	}
+	if status == "completing" && chunk.Sequence > completionSequence {
+		return lastSequence, ErrWorkerExecutionState
 	}
 	if chunk.Sequence != lastSequence+1 {
 		return lastSequence, ErrWorkerOutputSequenceGap
