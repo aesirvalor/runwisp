@@ -116,7 +116,7 @@ func TestWorkerWebSocketRegistrationAndHeartbeat(t *testing.T) {
 	require.Equal(t, workerSubprotocol, conn.Subprotocol())
 
 	hello, err := json.Marshal(workerprotocol.WorkerHello{
-		BootID: "boot-1", Version: "1.0.0", Os: "linux", Arch: "amd64",
+		WorkerID: "worker-1", BootID: "boot-1", Version: "1.0.0", Os: "linux", Arch: "amd64",
 		Host: "build-host", Concurrency: 2, Capabilities: []string{"shell"},
 	})
 	require.NoError(t, err)
