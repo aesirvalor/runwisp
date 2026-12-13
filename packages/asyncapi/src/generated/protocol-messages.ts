@@ -72,5 +72,6 @@ export const controllerToWorkerSchemas = {
   "controller:goodbye": z.object({ "code": z.string(), "message": z.string().optional(), "retry": z.boolean(), "retryAfterMs": z.number().int().nonnegative().max(3600000).optional() }),
   "execution:dispatch": z.object({ "runId": z.string(), "taskId": z.string(), "taskName": z.string(), "script": z.string(), "workingDirectory": z.string().optional(), "timeoutMs": z.number().int().min(1).max(604800000).optional() }),
   "execution:cancel": z.object({ "runId": z.string(), "reason": z.string().optional() }),
-  "execution:output:ack": z.object({ "runId": z.string(), "sequence": z.number().int().nonnegative() })
+  "execution:output:ack": z.object({ "runId": z.string(), "sequence": z.number().int().nonnegative() }),
+  "execution:completed:ack": z.object({ "runId": z.string(), "taskId": z.string() })
 };
