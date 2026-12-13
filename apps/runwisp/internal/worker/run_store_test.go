@@ -5,12 +5,14 @@ package worker
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	_ "modernc.org/sqlite"
 )
 
 func openTestRunStore(t *testing.T) *RunStore {
@@ -205,4 +207,54 @@ func TestRunStoreDoesNotAcknowledgeActiveCompletion(t *testing.T) {
 	_, _, err := store.AcceptRun(context.Background(), "run-active-ack", "task-active", "active", "boot-1", time.Now())
 	require.NoError(t, err)
 	require.ErrorIs(t, store.AcknowledgeCompletion(context.Background(), "run-active-ack", "task-active"), ErrRunNotActive)
+}
+
+
+func TestRunStoreMigratesVersionOneDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "worker-v1.db")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = db.Exec(`
+		CREATE TABLE worker_runs (
+			run_id TEXT PRIMARY KEY,
+			task_id TEXT NOT NULL,
+			task_name TEXT NOT NULL,
+			boot_id TEXT NOT NULL,
+			status TEXT NOT NULL CHECK (status IN (
+				'accepted', 'running', 'succeeded', 'failed',
+				'cancelled', 'timed_out', 'interrupted'
+			)),
+			accepted_at_ms INTEGER NOT NULL,
+			started_at_ms INTEGER,
+			finished_at_ms INTEGER,
+			exit_code INTEGER,
+			error TEXT NOT NULL DEFAULT '',
+			last_output_sequence INTEGER NOT NULL DEFAULT -1 CHECK (last_output_sequence >= -1),
+			last_acked_sequence INTEGER NOT NULL DEFAULT -1 CHECK (last_acked_sequence >= -1)
+		);
+		CREATE INDEX worker_runs_status_idx ON worker_runs(status);
+		CREATE TABLE worker_output (
+			run_id TEXT NOT NULL REFERENCES worker_runs(run_id) ON DELETE CASCADE,
+			sequence INTEGER NOT NULL CHECK (sequence >= 0),
+			stream TEXT NOT NULL CHECK (stream IN ('stdout', 'stderr')),
+			data BLOB NOT NULL,
+			PRIMARY KEY (run_id, sequence)
+		);
+		PRAGMA user_version = 1;
+	`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	store, err := OpenRunStore(path)
+	require.NoError(t, err)
+	defer store.Close()
+
+	var version int
+	require.NoError(t, store.db.QueryRow("PRAGMA user_version").Scan(&version))
+	require.Equal(t, runStoreSchemaVersion, version)
+	_, created, err := store.AcceptRun(context.Background(), "migrated-run", "task-1", "migration test", "boot-1", time.Now())
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NoError(t, store.MarkRunCompleted(context.Background(), "migrated-run", RunStatusSucceeded, time.Now(), nil, "", -1))
+	require.NoError(t, store.AcknowledgeCompletion(context.Background(), "migrated-run", "task-1"))
 }
