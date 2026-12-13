@@ -118,8 +118,8 @@ func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connect
 		if err := json.Unmarshal(envelope.Data, &welcome); err != nil {
 			return closeOnError(fmt.Errorf("decode controller welcome: %w", err))
 		}
-		if welcome.WorkerID == "" || welcome.SessionID == "" {
-			return closeOnError(fmt.Errorf("controller welcome is missing workerId or sessionId"))
+		if welcome.WorkerID == "" || welcome.WorkerID != cfg.WorkerID || welcome.SessionID == "" {
+			return closeOnError(fmt.Errorf("controller welcome has a missing or mismatched workerId, or missing sessionId"))
 		}
 		if welcome.HeartbeatIntervalMs <= 0 || welcome.HeartbeatTimeoutMs <= welcome.HeartbeatIntervalMs {
 			return closeOnError(fmt.Errorf("controller welcome has invalid heartbeat interval/timeout"))
