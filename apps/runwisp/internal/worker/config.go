@@ -90,7 +90,7 @@ func LoadConfig(version string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("resolve worker state directory: %w", err)
 		}
-		statePath = filepath.Join(configDir, "runwisp", "worker.db")
+		statePath = filepath.Join(configDir, "runwisp", "workers", workerID, "worker.db")
 	}
 
 	return Config{
