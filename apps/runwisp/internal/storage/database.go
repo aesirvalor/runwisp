@@ -90,8 +90,9 @@ type RunRepository interface {
 // and connection-session persistence. Credential plaintext is never stored.
 type WorkerRepository interface {
 	CreateWorker(ctx context.Context, workerID, credentialID, name string, tokenHash [32]byte, now time.Time) error
+	CreateWorkerCredential(ctx context.Context, workerID, credentialID string, tokenHash [32]byte, now time.Time) error
 	AuthenticateWorkerCredential(ctx context.Context, token string) (WorkerCredentialRecord, error)
-	RevokeWorkerCredential(ctx context.Context, credentialID string, now time.Time) error
+	RevokeWorkerCredential(ctx context.Context, workerID, credentialID string, now time.Time) error
 	RegisterWorkerSession(ctx context.Context, workerID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error
 	UpdateWorkerHeartbeat(ctx context.Context, workerID, sessionID, bootID string, activeCount, capacity int, active []WorkerExecutionRecord, now time.Time) error
 	DisconnectWorker(ctx context.Context, workerID, sessionID, reason string, now time.Time) error
