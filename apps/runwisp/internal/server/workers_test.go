@@ -351,6 +351,15 @@ func TestWorkerCompletionAckIsIndependentOfOutstandingOutput(t *testing.T) {
 	})
 	require.Equal(t, "controller:welcome", readEnvelope().Type)
 
+	// Completion is valid only after the Controller has observed acceptance
+	// and start for this dispatched run.
+	send("execution:accepted", workerprotocol.WorkerExecutionAccepted{
+		RunID: "run-independent", TaskID: "task-1", AcceptedAtMs: now.UnixMilli(),
+	})
+	send("execution:started", workerprotocol.WorkerExecutionStarted{
+		RunID: "run-independent", TaskID: "task-1", StartedAtMs: now.Add(500 * time.Millisecond).UnixMilli(),
+	})
+
 	completion := workerprotocol.WorkerExecutionCompleted{
 		RunID: "run-independent", TaskID: "task-1", FinishedAtMs: now.Add(time.Second).UnixMilli(),
 		Status: workerprotocol.StatusSucceeded, LastOutputSequence: 1,
