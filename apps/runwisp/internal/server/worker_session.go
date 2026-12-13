@@ -112,7 +112,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 	sessionID := ulid.Make().String()
 	now := time.Now().UTC()
 	if err := srv.workerDB.RegisterWorkerSession(
-		r.Context(), credential.WorkerID, sessionID, hello.BootID,
+		r.Context(), credential.WorkerID, credential.ID, sessionID, hello.BootID,
 		hello.Version, hello.Os, hello.Arch, hello.Host,
 		hello.Concurrency, hello.Capabilities, now,
 	); err != nil {
@@ -135,7 +135,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		_ = srv.workerDB.DisconnectWorker(context.Background(), credential.WorkerID, sessionID, "welcome_write_failed", time.Now().UTC())
 		return
 	}
-	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, sessionID, hello.BootID)
+	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID)
 }
 
 func validWorkerHello(hello workerprotocol.WorkerHello) bool {
@@ -169,7 +169,7 @@ func writeWorkerEnvelope(conn *websocket.Conn, messageType string, data any) err
 	return conn.Write(ctx, websocket.MessageText, frame)
 }
 
-func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, sessionID, bootID string) {
+func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, credentialID, sessionID, bootID string) {
 	reason := "disconnected"
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -253,10 +253,15 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					active = append(active, storage.WorkerExecutionRecord{ExecutionID: execution.ExecutionID, Status: execution.Status})
 				}
 				if err := srv.workerDB.UpdateWorkerHeartbeat(
-					parent, workerID, sessionID, bootID,
+					parent, workerID, credentialID, sessionID, bootID,
 					heartbeat.ActiveCount, heartbeat.Capacity, active, time.Now().UTC(),
 				); err != nil {
-					reason = "stale_session"
+					if errors.Is(err, storage.ErrWorkerCredentialInvalid) {
+						reason = "credential_revoked"
+						_ = writeWorkerEnvelope(conn, "controller:goodbye", workerprotocol.ControllerGoodbye{Code: "credential_revoked", Message: "worker credential has been revoked", Retry: false})
+					} else {
+						reason = "stale_session"
+					}
 					return
 				}
 				if !watchdog.Stop() {
