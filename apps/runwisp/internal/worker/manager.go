@@ -209,8 +209,8 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 	outputErr := make(chan error, 2)
 	var readers sync.WaitGroup
 	readers.Add(2)
-	go func() { defer readers.Done(); outputErr <- persistOutput(ctx, m.store, dispatch.RunID, "stdout", stdout) }()
-	go func() { defer readers.Done(); outputErr <- persistOutput(ctx, m.store, dispatch.RunID, "stderr", stderr) }()
+	go func() { defer readers.Done(); outputErr <- persistOutput(ctx, m.store, conn, dispatch.RunID, "stdout", stdout) }()
+	go func() { defer readers.Done(); outputErr <- persistOutput(ctx, m.store, conn, dispatch.RunID, "stderr", stderr) }()
 
 	var taskTimeout time.Duration
 	if dispatch.TimeoutMs > 0 {
@@ -250,9 +250,16 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 		waitErr = <-waitDone
 	case <-ctx.Done():
 		status = RunStatusCancelled
-		message = "worker is shutting down"
+		message = "worker is shutting down or execution was cancelled"
 		killProcessTree(command)
 		waitErr = <-waitDone
+	case readErr := <-outputErr:
+		if readErr != nil {
+			status = RunStatusFailed
+			message = fmt.Sprintf("persist execution output: %v", readErr)
+			killProcessTree(command)
+			waitErr = <-waitDone
+		}
 	}
 	readers.Wait()
 	close(outputErr)
@@ -306,14 +313,18 @@ func valueOrZero(value *int) int {
 	return *value
 }
 
-func persistOutput(ctx context.Context, store *RunStore, runID, stream string, source interface{ Read([]byte) (int, error) }) error {
+func persistOutput(ctx context.Context, store *RunStore, conn *Connection, runID, stream string, source interface{ Read([]byte) (int, error) }) error {
 	buffer := make([]byte, 32*1024)
 	for {
 		n, readErr := source.Read(buffer)
 		if n > 0 {
-			if _, err := store.AppendOutput(context.Background(), runID, stream, buffer[:n]); err != nil {
+			sequence, err := store.AppendOutput(context.Background(), runID, stream, buffer[:n])
+			if err != nil {
 				return err
 			}
+			_ = conn.writeEnvelope(context.Background(), "execution:output", workerprotocol.WorkerExecutionOutput{
+				RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(buffer[:n]),
+			})
 		}
 		if readErr != nil {
 			if readErr == io.EOF {
