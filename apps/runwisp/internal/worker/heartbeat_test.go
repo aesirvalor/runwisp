@@ -1,0 +1,148 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+)
+
+func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
+	serverDone := make(chan error, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+			Subprotocols: []string{workerSubprotocol},
+		})
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+
+		_, _, err = conn.Read(r.Context()) // worker:hello
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		welcomeData, _ := json.Marshal(workerprotocol.ControllerWelcome{
+			WorkerID: "worker-1", SessionID: "session-1",
+			HeartbeatIntervalMs: 100, HeartbeatTimeoutMs: 500,
+			MaxFrameBytes: 64 * 1024, ServerTimeMs: time.Now().UnixMilli(),
+		})
+		welcome, _ := json.Marshal(workerprotocol.WorkerEnvelope{Type: "controller:welcome", Data: welcomeData})
+		if err := conn.Write(r.Context(), websocket.MessageText, welcome); err != nil {
+			serverDone <- err
+			return
+		}
+
+		_, heartbeatFrame, err := conn.Read(r.Context())
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		var heartbeatEnvelope workerprotocol.WorkerEnvelope
+		if err := json.Unmarshal(heartbeatFrame, &heartbeatEnvelope); err != nil {
+			serverDone <- err
+			return
+		}
+		if heartbeatEnvelope.Type != "worker:heartbeat" {
+			serverDone <- errors.New("first session message was not worker:heartbeat")
+			return
+		}
+		var heartbeat workerprotocol.WorkerHeartbeat
+		if err := json.Unmarshal(heartbeatEnvelope.Data, &heartbeat); err != nil {
+			serverDone <- err
+			return
+		}
+		if heartbeat.BootID == "" || heartbeat.Capacity != 3 || heartbeat.ActiveCount != 1 || len(heartbeat.ActiveExecutions) != 1 {
+			serverDone <- errors.New("heartbeat inventory/capacity did not match")
+			return
+		}
+
+		pingData, _ := json.Marshal(workerprotocol.ControllerPing{Nonce: "nonce-abc", SentAtMs: time.Now().UnixMilli()})
+		ping, _ := json.Marshal(workerprotocol.WorkerEnvelope{Type: "controller:ping", Data: pingData})
+		if err := conn.Write(r.Context(), websocket.MessageText, ping); err != nil {
+			serverDone <- err
+			return
+		}
+		_, pongFrame, err := conn.Read(r.Context())
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		var pongEnvelope workerprotocol.WorkerEnvelope
+		if err := json.Unmarshal(pongFrame, &pongEnvelope); err != nil {
+			serverDone <- err
+			return
+		}
+		if pongEnvelope.Type != "worker:pong" {
+			serverDone <- errors.New("controller ping was not answered with worker:pong")
+			return
+		}
+		var pong workerprotocol.WorkerPong
+		if err := json.Unmarshal(pongEnvelope.Data, &pong); err != nil {
+			serverDone <- err
+			return
+		}
+		if pong.Nonce != "nonce-abc" || pong.SentAtMs <= 0 {
+			serverDone <- errors.New("pong did not echo nonce or timestamp")
+			return
+		}
+
+		_, goodbyeFrame, err := conn.Read(r.Context())
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		var goodbyeEnvelope workerprotocol.WorkerEnvelope
+		if err := json.Unmarshal(goodbyeFrame, &goodbyeEnvelope); err != nil {
+			serverDone <- err
+			return
+		}
+		if goodbyeEnvelope.Type != "worker:goodbye" {
+			serverDone <- errors.New("shutdown did not send worker:goodbye")
+			return
+		}
+		serverDone <- nil
+	}))
+	defer server.Close()
+
+	serverURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := connect(context.Background(), Config{
+		ControllerURL: serverURL, Credential: "test-token", Version: "test", Concurrency: 3,
+	}, server.Client())
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() {
+		runDone <- connection.Run(ctx, func() []workerprotocol.WorkerExecutionRef {
+			return []workerprotocol.WorkerExecutionRef{{ExecutionID: "exec-1", Status: "running"}}
+		})
+	}()
+
+	// Allow the initial heartbeat and ping/pong exchange to complete.
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	if err := <-runDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v, want context.Canceled", err)
+	}
+	if err := <-serverDone; err != nil {
+		t.Fatalf("server session: %v", err)
+	}
+}
