@@ -310,7 +310,14 @@ func TestManagerReplaysDurableCompletionAfterWorkerRestart(t *testing.T) {
 	conn.Manager, conn.RunStore = manager, store
 	if err := manager.ReplayCompleted(ctx, conn); err != nil { t.Fatal(err) }
 	message := nextManagerMessage(t, messages)
-	if message.Type != "execution:completed" { t.Fatalf("message = %q, want execution:completed", message.Type) }
+	if message.Type != "execution:accepted" { t.Fatalf("first replay message = %q, want execution:accepted", message.Type) }
+	var accepted workerprotocol.WorkerExecutionAccepted
+	if err := json.Unmarshal(message.Data, &accepted); err != nil { t.Fatal(err) }
+	if accepted.RunID != "restart-completion" || accepted.TaskID != "task-1" {
+		t.Fatalf("unexpected replayed acceptance: %+v", accepted)
+	}
+	message = nextManagerMessage(t, messages)
+	if message.Type != "execution:completed" { t.Fatalf("second replay message = %q, want execution:completed", message.Type) }
 	var completed workerprotocol.WorkerExecutionCompleted
 	if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
 	if completed.RunID != "restart-completion" || completed.Status != workerprotocol.StatusInterrupted {
