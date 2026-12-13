@@ -21,6 +21,7 @@ func TestLoadConfigDisabledWithoutCredential(t *testing.T) {
 
 func TestLoadConfigRequiresControllerURL(t *testing.T) {
 	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
 	t.Setenv("RUNWISP_CONTROLLER_URL", "")
 	_, err := LoadConfig("1.2.3")
 	require.ErrorContains(t, err, "RUNWISP_CONTROLLER_URL is required")
@@ -33,6 +34,7 @@ func TestLoadConfigHTTPS(t *testing.T) {
 	cfg, err := LoadConfig("1.2.3")
 	require.NoError(t, err)
 	assert.Equal(t, "worker-secret", cfg.Credential)
+	assert.Equal(t, "worker-postgresbackup-cluster1", cfg.WorkerID)
 	assert.Equal(t, 4, cfg.Concurrency)
 	assert.Equal(t, "wss://controller.example/api/v1/worker/ws", cfg.WebSocketURL())
 }
@@ -77,4 +79,20 @@ func TestLoadConfigDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, defaultWorkerConcurrency, cfg.Concurrency)
 	assert.Equal(t, "0.0.0", cfg.Version)
+}
+
+func TestLoadConfigRequiresWorkerID(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_WORKER_ID", "")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
+	_, err := LoadConfig("1.0.0")
+	require.ErrorContains(t, err, "RUNWISP_WORKER_ID is required")
+}
+
+func TestLoadConfigRejectsInvalidWorkerID(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_WORKER_ID", "../other-worker")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
+	_, err := LoadConfig("1.0.0")
+	require.ErrorContains(t, err, "RUNWISP_WORKER_ID must contain")
 }
