@@ -8,10 +8,10 @@ CREATE TABLE worker_executions (
     task_id TEXT NOT NULL,
     task_name TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN (
-        'accepted', 'running', 'completing',
+        'dispatched', 'accepted', 'running', 'completing',
         'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted'
     )),
-    accepted_at_ms INTEGER NOT NULL,
+    accepted_at_ms INTEGER,
     started_at_ms INTEGER,
     finished_at_ms INTEGER,
     exit_code INTEGER,
