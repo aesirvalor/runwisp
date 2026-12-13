@@ -526,11 +526,12 @@ components:
     WorkerHello:
       type: object
       description: |
-        First frame after the authenticated WebSocket upgrade. bootId is
-        generated once per worker process start, not persisted across restarts.
-        The credential determines workerId; the worker cannot claim another
-        identity in this payload.
+        First frame after the authenticated WebSocket upgrade. workerId names
+        a profile pre-registered by the Controller and must match the identity
+        bound to the bearer credential. bootId is generated once per worker
+        process start, not persisted across restarts.
       properties:
+        workerId: { type: string, minLength: 1, maxLength: 128 }
         bootId: { type: string, minLength: 1, maxLength: 128 }
         version: { type: string, minLength: 1, maxLength: 64 }
         os: { type: string, minLength: 1, maxLength: 32 }
@@ -541,7 +542,7 @@ components:
           type: array
           maxItems: 128
           items: { type: string, minLength: 1, maxLength: 128 }
-      required: [bootId, version, os, arch, concurrency, capabilities]
+      required: [workerId, bootId, version, os, arch, concurrency, capabilities]
 
     ControllerWelcome:
       type: object
