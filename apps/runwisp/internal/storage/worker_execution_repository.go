@@ -35,6 +35,7 @@ type WorkerExecution struct {
 	ExitCode                    *int
 	Error                       string
 	LastOutputSequence          int64
+	RejectionCode               string
 	CompletionStatus            string
 	CompletionLastOutputSequence int64
 }
@@ -110,6 +111,39 @@ func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, r
 		return ErrWorkerExecutionConflict
 	}
 	if rec.Status == "accepted" || rec.Status == "running" || rec.Status == "completing" || isWorkerExecutionTerminal(rec.Status) {
+		return nil
+	}
+	return ErrWorkerExecutionState
+}
+
+// RejectWorkerExecution records a dispatch refusal. Repeated identical
+// rejection reports are harmless; conflicting terminal reports are rejected.
+func (db *SQLiteDatabase) RejectWorkerExecution(ctx context.Context, workerID, runID, taskID, code, message string, rejectedAt time.Time) error {
+	if workerID == "" || runID == "" || taskID == "" || code == "" || len(code) > 64 || len(message) > 4096 || rejectedAt.IsZero() {
+		return fmt.Errorf("invalid worker rejection payload")
+	}
+	result, err := db.db.ExecContext(ctx, `UPDATE worker_executions
+		SET status='rejected', rejection_code=?, error=?, finished_at_ms=?, updated_at_ms=?
+		WHERE worker_id=? AND run_id=? AND task_id=? AND status='dispatched'`,
+		code, message, rejectedAt.UTC().UnixMilli(), time.Now().UTC().UnixMilli(), workerID, runID, taskID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	rec, err := db.GetWorkerExecution(ctx, workerID, runID)
+	if err != nil {
+		return err
+	}
+	if rec.TaskID != taskID {
+		return ErrWorkerExecutionConflict
+	}
+	if rec.Status == "rejected" && rec.RejectionCode == code && rec.Error == message {
 		return nil
 	}
 	return ErrWorkerExecutionState
@@ -216,7 +250,7 @@ func (db *SQLiteDatabase) AppendWorkerExecutionOutput(ctx context.Context, worke
 // CompleteWorkerExecution stores the terminal report. If output is still in
 // flight, status remains completing until the final promised sequence arrives.
 func (db *SQLiteDatabase) CompleteWorkerExecution(ctx context.Context, workerID, runID, taskID, status string, finishedAt time.Time, exitCode *int, message string, lastOutputSequence int64) error {
-	if !isWorkerExecutionTerminal(status) || lastOutputSequence < -1 || len(message) > 16<<10 {
+	if !isWorkerExecutionTerminal(status) || status == "rejected" || lastOutputSequence < -1 || len(message) > 16<<10 {
 		return fmt.Errorf("invalid worker completion payload")
 	}
 	tx, err := db.db.BeginTx(ctx, nil)
@@ -238,7 +272,7 @@ func (db *SQLiteDatabase) CompleteWorkerExecution(ctx context.Context, workerID,
 	if storedTaskID != taskID {
 		return ErrWorkerExecutionConflict
 	}
-	if isWorkerExecutionTerminal(currentStatus) {
+	if currentStatus == "dispatched" {\n\t\treturn ErrWorkerExecutionState\n\t}\n\tif isWorkerExecutionTerminal(currentStatus) {
 		if existingCompletion == status && existingFinal == lastOutputSequence {
 			return nil
 		}
@@ -279,7 +313,7 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 	var exit sql.NullInt64
 	err := db.db.QueryRowContext(ctx, `SELECT run_id, worker_id, task_id, task_name, status, dispatched_at_ms, accepted_at_ms,
 		started_at_ms, finished_at_ms, exit_code, error, last_output_sequence, completion_status,
-		completion_last_output_sequence FROM worker_executions WHERE worker_id=? AND run_id=?`, workerID, runID).
+		rejection_code, completion_last_output_sequence FROM worker_executions WHERE worker_id=? AND run_id=?`, workerID, runID).
 		Scan(&rec.RunID, &rec.WorkerID, &rec.TaskID, &rec.TaskName, &rec.Status, &dispatched, &accepted,
 			&started, &finished, &exit, &rec.Error, &rec.LastOutputSequence, &rec.CompletionStatus,
 			&rec.CompletionLastOutputSequence)
@@ -336,7 +370,7 @@ func (db *SQLiteDatabase) ListWorkerExecutionOutput(ctx context.Context, workerI
 
 func isWorkerExecutionTerminal(status string) bool {
 	switch status {
-	case "succeeded", "failed", "cancelled", "timed_out", "interrupted":
+	case "succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected":
 		return true
 	default:
 		return false
