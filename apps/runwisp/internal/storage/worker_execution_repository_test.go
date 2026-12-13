@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package storage
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestWorkerExecutionPersistenceAndOutputOrdering(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+
+	rec, created, err := db.AcceptWorkerExecution(ctx, "worker-1", "run-1", "task-1", "backup", now)
+	require.NoError(t, err)
+	require.True(t, created)
+	require.Equal(t, "accepted", rec.Status)
+	_, created, err = db.AcceptWorkerExecution(ctx, "worker-1", "run-1", "task-1", "backup", now.Add(time.Second))
+	require.NoError(t, err)
+	require.False(t, created)
+	require.ErrorIs(t, func() error {
+		_, _, err := db.AcceptWorkerExecution(ctx, "worker-1", "run-1", "different-task", "backup", now)
+		return err
+	}(), ErrWorkerExecutionConflict)
+
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "run-1", "task-1", now.Add(2*time.Second)))
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "run-1", "task-1", now.Add(3*time.Second)))
+
+	ack, err := db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello
+"}, now.Add(4*time.Second))
+	require.NoError(t, err)
+	require.EqualValues(t, 0, ack)
+	ack, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello
+"}, now.Add(5*time.Second))
+	require.NoError(t, err)
+	require.EqualValues(t, 0, ack)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
+		WorkerExecutionOutputChunk{Sequence: 2, Stream: "stderr", Data: "gap"}, now)
+	require.ErrorIs(t, err, ErrWorkerOutputSequenceGap)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stderr", Data: "conflict"}, now)
+	require.ErrorIs(t, err, ErrWorkerOutputConflict)
+
+	exitCode := 0
+	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "run-1", "task-1", "succeeded",
+		now.Add(6*time.Second), &exitCode, "", 1))
+	rec, err = db.GetWorkerExecution(ctx, "worker-1", "run-1")
+	require.NoError(t, err)
+	require.Equal(t, "completing", rec.Status)
+
+	ack, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
+		WorkerExecutionOutputChunk{Sequence: 1, Stream: "stderr", Data: "done"}, now.Add(7*time.Second))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, ack)
+	rec, err = db.GetWorkerExecution(ctx, "worker-1", "run-1")
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", rec.Status)
+	require.EqualValues(t, 1, rec.LastOutputSequence)
+	require.EqualValues(t, 1, rec.CompletionLastOutputSequence)
+
+	chunks, err := db.ListWorkerExecutionOutput(ctx, "worker-1", "run-1", -1, 10)
+	require.NoError(t, err)
+	require.Equal(t, []WorkerExecutionOutputChunk{
+		{Sequence: 0, Stream: "stdout", Data: "hello
+"},
+		{Sequence: 1, Stream: "stderr", Data: "done"},
+	}, chunks)
+	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "run-1", "task-1", "succeeded",
+		now.Add(6*time.Second), &exitCode, "", 1))
+}
+
+func TestWorkerExecutionRejectsInvalidIdentityAndOutput(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+
+	_, _, err = db.AcceptWorkerExecution(ctx, "missing", "run", "task", "name", now)
+	require.Error(t, err)
+	_, _, err = db.AcceptWorkerExecution(ctx, "worker-1", "run", "", "name", now)
+	require.Error(t, err)
+	_, _, err = db.AcceptWorkerExecution(ctx, "worker-1", "run", "task", "name", now)
+	require.NoError(t, err)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run", "task",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "bogus", Data: "x"}, now)
+	require.Error(t, err)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run", "task",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: ""}, now)
+	require.Error(t, err)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run", "task",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: string(make([]byte, maxWorkerOutputChunkBytes+1))}, now)
+	require.Error(t, err)
+	_, err = db.GetWorkerExecution(ctx, "worker-1", "missing")
+	require.ErrorIs(t, err, ErrWorkerExecutionNotFound)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run", "task",
+		WorkerExecutionOutputChunk{Sequence: 1, Stream: "stdout", Data: "gap"}, now)
+	require.True(t, errors.Is(err, ErrWorkerOutputSequenceGap))
+}
+
+func TestWorkerExecutionCompletionWaitsForFinalOutput(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+	_, _, err = db.AcceptWorkerExecution(ctx, "worker-1", "run-1", "task-1", "task", now)
+	require.NoError(t, err)
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "run-1", "task-1", now))
+	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "run-1", "task-1", "failed", now, nil, "exit 1", 0))
+	rec, err := db.GetWorkerExecution(ctx, "worker-1", "run-1")
+	require.NoError(t, err)
+	require.Equal(t, "completing", rec.Status)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stderr", Data: "failure"}, now)
+	require.NoError(t, err)
+	rec, err = db.GetWorkerExecution(ctx, "worker-1", "run-1")
+	require.NoError(t, err)
+	require.Equal(t, "failed", rec.Status)
+}
