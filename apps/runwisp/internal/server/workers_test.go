@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/events"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
 	"github.com/stretchr/testify/require"
@@ -179,4 +180,29 @@ func TestWorkerWebSocketRegistrationAndHeartbeat(t *testing.T) {
 		worker, err := workerDB.GetWorker(context.Background(), "worker-1")
 		return err == nil && worker.Status == "offline" && worker.DisconnectReason == "credential_revoked"
 	}, time.Second, 10*time.Millisecond)
+}
+
+
+func TestUnregisteredWorkerIDIsRejectedAndPublishedToUIEvents(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+
+	var rejected events.WorkerConnectionRejectedEvent
+	seen := false
+	unsubscribe := s.eventBus.Subscribe(events.EventWorkerConnectionRejected, func(event events.Event) {
+		rejected = event.Data.(events.WorkerConnectionRejectedEvent)
+		seen = true
+	})
+	defer unsubscribe()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/worker/ws", nil)
+	req.Header.Set("X-RunWisp-Worker-ID", "worker-unknown-container")
+	req.Header.Set("Authorization", "Bearer invalid-token")
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusForbidden, w.Code)
+	require.True(t, seen)
+	require.Equal(t, "worker-unknown-container", rejected.WorkerID)
+	require.Equal(t, "unregistered_worker", rejected.Reason)
 }
