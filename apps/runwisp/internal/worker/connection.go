@@ -175,6 +175,7 @@ func buildHello(cfg Config) (workerprotocol.WorkerHello, error) {
 	}
 	host, _ := os.Hostname()
 	return workerprotocol.WorkerHello{
+		WorkerID:     cfg.WorkerID,
 		BootID:       hex.EncodeToString(bootIDBytes),
 		Version:      cfg.Version,
 		Os:           runtime.GOOS,
