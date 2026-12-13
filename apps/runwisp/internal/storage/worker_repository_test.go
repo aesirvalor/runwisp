@@ -67,7 +67,7 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	require.Equal(t, executions, worker.ActiveExecutions)
 	require.Equal(t, 1, worker.ActiveCount)
 	
-	require.ErrorIs(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "session-1", "boot-1", 0, 4, nil, now.Add(3*time.Second)), ErrWorkerSessionStale)
+	require.ErrorIs(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-1", "boot-1", 0, 4, nil, now.Add(3*time.Second)), ErrWorkerSessionStale)
 	require.ErrorIs(t, db.DisconnectWorker(ctx, "worker-1", "session-1", "closed", now.Add(3*time.Second)), ErrWorkerSessionStale)
 	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-2", "boot-2", 0, 2, nil, now.Add(3*time.Second)))
 	worker, err = db.GetWorker(ctx, "worker-1")
@@ -94,7 +94,7 @@ func TestWorkerRegistrationRejectsInvalidMetadataAndMissingIdentity(t *testing.T
 	ctx := context.Background()
 	now := time.Now()
 	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "missing-credential", "session", "boot", "1", "linux", "amd64", "", 1, nil, now))
-	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "session", "boot", "1", "linux", "amd64", "", 0, nil, now))
+	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "missing-credential", "session", "boot", "1", "linux", "amd64", "", 0, nil, now))
 	require.ErrorIs(t, db.RegisterWorkerSession(ctx, "missing", "session", "boot", "1", "linux", "amd64", "", 1, nil, now), ErrWorkerNotFound)
 
 	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
