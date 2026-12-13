@@ -5,7 +5,6 @@ package worker
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -91,7 +90,8 @@ func TestRunStorePersistsAndAcknowledgesOutputInSequence(t *testing.T) {
 
 	exitCode := 0
 	require.NoError(t, store.MarkRunCompleted(ctx, "run-2", RunStatusSucceeded, time.Now(), &exitCode, "", 1))
-	require.ErrorIs(t, store.AppendOutput(ctx, "run-2", "stdout", []byte("too late")), ErrRunNotActive)
+	_, err = store.AppendOutput(ctx, "run-2", "stdout", []byte("too late"))
+	require.ErrorIs(t, err, ErrRunNotActive)
 }
 
 func TestRecoverAfterRestartInterruptsRunsWithoutReplaying(t *testing.T) {
@@ -148,7 +148,6 @@ func TestRunStoreRejectsCompletionUntilOutputSequenceIsDurable(t *testing.T) {
 	assert.Equal(t, RunStatusSucceeded, record.Status)
 	assert.Equal(t, 0, *record.ExitCode)
 	assert.Equal(t, int64(0), record.LastOutputSequence)
-	assert.False(t, errors.Is(err, ErrRunNotFound))
 }
 
 func TestRunStoreValidatesOutputChunkBounds(t *testing.T) {
