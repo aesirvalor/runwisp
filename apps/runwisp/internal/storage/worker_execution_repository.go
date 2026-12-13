@@ -110,7 +110,7 @@ func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, r
 	if rec.TaskID != taskID {
 		return ErrWorkerExecutionConflict
 	}
-	if rec.Status == "accepted" || rec.Status == "running" || rec.Status == "completing" || isWorkerExecutionTerminal(rec.Status) {
+	if rec.Status == "accepted" || rec.Status == "running" || rec.Status == "completing" || (isWorkerExecutionTerminal(rec.Status) && rec.Status != "rejected") {
 		return nil
 	}
 	return ErrWorkerExecutionState
