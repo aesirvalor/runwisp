@@ -122,7 +122,10 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 			}
 			resetControllerWatchdog()
 		case <-controllerWatchdog.C:
-			_ = c.Close()
+			// Do not wait for the unresponsive peer to complete a WebSocket
+			// close handshake. Force-close the transport so Run returns at
+			// the configured liveness deadline and the lifecycle can reconnect.
+			_ = c.Conn.CloseNow()
 			return fmt.Errorf("controller heartbeat timeout: no controller messages received within %s", controllerTimeout)
 		case <-ticker.C:
 			if err := c.sendHeartbeat(ctx, inventory()); err != nil {
