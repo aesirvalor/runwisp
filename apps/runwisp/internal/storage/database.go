@@ -89,7 +89,7 @@ type RunRepository interface {
 // WorkerRepository defines durable Controller-side worker identity, credential,
 // and connection-session persistence. Credential plaintext is never stored.
 type WorkerRepository interface {
-	CreateWorker(ctx context.Context, workerID, credentialID, name string, tokenHash [sha256.Size]byte, now time.Time) error
+	CreateWorker(ctx context.Context, workerID, credentialID, name string, tokenHash [32]byte, now time.Time) error
 	AuthenticateWorkerCredential(ctx context.Context, token string) (WorkerCredentialRecord, error)
 	RevokeWorkerCredential(ctx context.Context, credentialID string, now time.Time) error
 	RegisterWorkerSession(ctx context.Context, workerID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error
