@@ -37,7 +37,7 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 			return
 		}
 		welcomeData, _ := json.Marshal(workerprotocol.ControllerWelcome{
-			WorkerID: "worker-1", SessionID: "session-1",
+			WorkerID: "worker-heartbeat-test", SessionID: "session-1",
 			HeartbeatIntervalMs: 100, HeartbeatTimeoutMs: 500,
 			MaxFrameBytes: 64 * 1024, ServerTimeMs: time.Now().UnixMilli(),
 		})
@@ -171,7 +171,7 @@ func TestRunDetectsUnresponsiveController(t *testing.T) {
 			return
 		}
 		welcomeData, _ := json.Marshal(workerprotocol.ControllerWelcome{
-			WorkerID: "worker-1", SessionID: "session-1",
+			WorkerID: "worker-heartbeat-test", SessionID: "session-1",
 			HeartbeatIntervalMs: 50, HeartbeatTimeoutMs: 180,
 			MaxFrameBytes: 64 * 1024, ServerTimeMs: time.Now().UnixMilli(),
 		})
