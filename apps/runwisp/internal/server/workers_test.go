@@ -197,6 +197,7 @@ func TestUnregisteredWorkerIDIsRejectedAndPublishedToUIEvents(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/worker/ws", nil)
 	req.Header.Set("X-RunWisp-Worker-ID", "worker-unknown-container")
+	req.Header.Set("Sec-WebSocket-Protocol", workerSubprotocol)
 	req.Header.Set("Authorization", "Bearer invalid-token")
 	w := httptest.NewRecorder()
 	s.router.ServeHTTP(w, req)
