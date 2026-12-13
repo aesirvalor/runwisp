@@ -116,8 +116,8 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		hello.Version, hello.Os, hello.Arch, hello.Host,
 		hello.Concurrency, hello.Capabilities, now,
 	); err != nil {
-		if errors.Is(err, storage.ErrWorkerNotFound) {
-			_ = conn.Close(websocket.StatusPolicyViolation, "worker identity no longer exists")
+		if errors.Is(err, storage.ErrWorkerNotFound) || errors.Is(err, storage.ErrWorkerCredentialInvalid) {
+			_ = conn.Close(websocket.StatusPolicyViolation, "worker identity or credential is no longer valid")
 			return
 		}
 		_ = conn.Close(websocket.StatusInternalError, "worker registration failed")
@@ -139,7 +139,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 }
 
 func validWorkerHello(hello workerprotocol.WorkerHello) bool {
-	if hello.BootID == "" || len(hello.BootID) > 128 ||
+	if hello.BootID == "" || len(hello.BootID) > 128 || hello.Capabilities == nil ||
 		hello.Version == "" || len(hello.Version) > 64 ||
 		hello.Os == "" || len(hello.Os) > 32 ||
 		hello.Arch == "" || len(hello.Arch) > 32 ||
@@ -237,14 +237,14 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				return
 			}
 			var envelope workerprotocol.WorkerEnvelope
-			if err := json.Unmarshal(result.payload, &envelope); err != nil {
+			if err := json.Unmarshal(result.payload, &envelope); err != nil || envelope.Type == "" || len(envelope.Type) > 64 {
 				reason = "invalid_envelope"
 				return
 			}
 			switch envelope.Type {
 			case "worker:heartbeat":
 				var heartbeat workerprotocol.WorkerHeartbeat
-				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &heartbeat) != nil || !validWorkerHeartbeat(heartbeat, bootID) {
+				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &heartbeat) != nil || heartbeat.ActiveExecutions == nil || !validWorkerHeartbeat(heartbeat, bootID) {
 					reason = "invalid_heartbeat"
 					return
 				}
@@ -270,13 +270,17 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				watchdog.Reset(workerHeartbeatTimeout)
 			case "worker:pong":
 				var pong workerprotocol.WorkerPong
-				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &pong) != nil || pong.Nonce == "" {
+				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &pong) != nil || pong.Nonce == "" || pong.SentAtMs <= 0 {
 					reason = "invalid_pong"
 					return
 				}
 			case "worker:goodbye":
 				var goodbye workerprotocol.WorkerGoodbye
-				if len(envelope.Data) > 0 {
+				if len(envelope.Data) == 0 {
+					reason = "invalid_goodbye"
+					return
+				}
+				{
 					if err := json.Unmarshal(envelope.Data, &goodbye); err != nil {
 						reason = "invalid_goodbye"
 						return
