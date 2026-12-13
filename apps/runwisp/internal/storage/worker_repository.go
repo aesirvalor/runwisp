@@ -56,6 +56,7 @@ type WorkerCredentialRecord struct {
 var ErrWorkerNotFound = errors.New("worker not found")
 var ErrWorkerCredentialInvalid = errors.New("invalid worker credential")
 var ErrWorkerSessionStale = errors.New("worker session is no longer current")
+var ErrWorkerSessionActive = errors.New("worker already has an active session")
 
 // CreateWorker persists a new worker identity and its first credential hash.
 func (db *SQLiteDatabase) CreateWorker(ctx context.Context, workerID, credentialID, name string, tokenHash [sha256.Size]byte, now time.Time) error {
@@ -123,8 +124,8 @@ func (db *SQLiteDatabase) RevokeWorkerCredential(ctx context.Context, workerID, 
 	return nil
 }
 
-// RegisterWorkerSession atomically installs a new session for an authenticated
-// worker. A reconnect supersedes any older session for that identity.
+// RegisterWorkerSession atomically installs a session only when the registered
+// worker is offline. A live session is never silently replaced.
 func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, credentialID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error {
 	if concurrency < 1 || sessionID == "" || bootID == "" {
 		return fmt.Errorf("invalid worker session metadata")
@@ -133,7 +134,7 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, c
 	if err != nil {
 		return err
 	}
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, session_credential_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=? AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=? AND c.revoked_at IS NULL)`,
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, session_credential_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=? AND status='offline' AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=? AND c.revoked_at IS NULL)`,
 		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, credentialID, now.UTC(), now.UTC(), now.UTC(), workerID, credentialID)
 	if err != nil {
 		return err
@@ -150,7 +151,15 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, c
 		if exists == 0 {
 			return ErrWorkerNotFound
 		}
-		return ErrWorkerCredentialInvalid
+		var status string
+		var credentialValid int
+		if err := db.db.QueryRowContext(ctx, `SELECT status, EXISTS(SELECT 1 FROM worker_credentials WHERE worker_id=? AND credential_id=? AND revoked_at IS NULL) FROM workers WHERE worker_id=?`, workerID, credentialID, workerID).Scan(&status, &credentialValid); err != nil {
+			if errors.Is(err, sql.ErrNoRows) { return ErrWorkerNotFound }
+			return err
+		}
+		if credentialValid == 0 { return ErrWorkerCredentialInvalid }
+		if status == "online" { return ErrWorkerSessionActive }
+		return ErrWorkerSessionStale
 	}
 	return nil
 }
