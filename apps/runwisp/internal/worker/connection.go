@@ -121,6 +121,13 @@ func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connect
 		if welcome.WorkerID == "" || welcome.SessionID == "" {
 			return closeOnError(fmt.Errorf("controller welcome is missing workerId or sessionId"))
 		}
+		if welcome.HeartbeatIntervalMs <= 0 || welcome.HeartbeatTimeoutMs <= welcome.HeartbeatIntervalMs {
+			return closeOnError(fmt.Errorf("controller welcome has invalid heartbeat interval/timeout"))
+		}
+		if welcome.MaxFrameBytes <= 0 {
+			return closeOnError(fmt.Errorf("controller welcome has invalid maxFrameBytes"))
+		}
+		conn.SetReadLimit(int64(welcome.MaxFrameBytes))
 		return &Connection{Conn: conn, Welcome: welcome, BootID: hello.BootID, Concurrency: cfg.Concurrency}, nil
 	case "controller:goodbye":
 		var goodbye workerprotocol.ControllerGoodbye
