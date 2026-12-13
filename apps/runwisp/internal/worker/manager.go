@@ -5,10 +5,10 @@ package worker
 
 import (
 	"context"
-	"io"
-	"log"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"os/exec"
 	"sync"
 	"time"
@@ -16,8 +16,8 @@ import (
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 )
 
-// Manager owns all process state for one Worker process. It is deliberately
-// independent of WebSocket sessions so a reconnect cannot restart a process.
+// Manager owns process state for one Worker process. It outlives individual
+// WebSocket sessions, so a reconnect never restarts an execution.
 type Manager struct {
 	store       *RunStore
 	bootID      string
@@ -25,10 +25,10 @@ type Manager struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
 
-	mu     sync.Mutex
-	active map[string]context.CancelFunc
+	mu      sync.Mutex
+	active  map[string]context.CancelFunc
 	session *Connection
-	wg     sync.WaitGroup
+	wg      sync.WaitGroup
 }
 
 func NewManager(parent context.Context, store *RunStore, bootID string, concurrency int) (*Manager, error) {
@@ -42,6 +42,8 @@ func NewManager(parent context.Context, store *RunStore, bootID string, concurre
 	}, nil
 }
 
+// Close cancels all active executions and waits for their process trees and
+// output readers to finish before the Worker closes its durable store.
 func (m *Manager) Close() {
 	if m == nil {
 		return
@@ -55,7 +57,6 @@ func (m *Manager) Close() {
 	m.wg.Wait()
 }
 
-// ActiveCount returns the number of processes currently occupying slots.
 func (m *Manager) AttachSession(conn *Connection) {
 	m.mu.Lock()
 	m.session = conn
@@ -111,8 +112,8 @@ func (m *Manager) InventorySnapshot() []workerprotocol.WorkerExecutionRef {
 }
 
 // ReplayPendingOutput resends durable output after a new Controller session
-// is established. Sequence numbers let the Controller deduplicate any chunks
-// that were sent before the previous connection dropped.
+// is established. Sequence numbers let the Controller deduplicate chunks
+// that may have been sent before the previous connection dropped.
 func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) error {
 	runIDs, err := m.store.ListRunsWithPendingOutput(ctx)
 	if err != nil {
@@ -139,7 +140,9 @@ func (m *Manager) Cancel(runID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cancel, ok := m.active[runID]
-	if ok { cancel() }
+	if ok {
+		cancel()
+	}
 	return ok
 }
 
@@ -233,16 +236,16 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 
 	stdout, err := command.StdoutPipe()
 	if err != nil {
-		m.finishWithoutStart(ctx, dispatch, fmt.Errorf("create stdout pipe: %w", err))
+		m.finishWithoutStart(dispatch, fmt.Errorf("create stdout pipe: %w", err))
 		return
 	}
 	stderr, err := command.StderrPipe()
 	if err != nil {
-		m.finishWithoutStart(ctx, conn, dispatch, fmt.Errorf("create stderr pipe: %w", err))
+		m.finishWithoutStart(dispatch, fmt.Errorf("create stderr pipe: %w", err))
 		return
 	}
 	if err := command.Start(); err != nil {
-		m.finishWithoutStart(ctx, conn, dispatch, fmt.Errorf("start bash: %w", err))
+		m.finishWithoutStart(dispatch, fmt.Errorf("start bash: %w", err))
 		return
 	}
 
@@ -256,19 +259,28 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: startedAt.UnixMilli(),
 	})
 
-	outputErr := make(chan error, 2)
+	outputErrors := make(chan error, 2)
 	var readers sync.WaitGroup
 	readers.Add(2)
-	go func() { defer readers.Done(); outputErr <- persistOutput(m, m.store, dispatch.RunID, "stdout", stdout) }()
-	go func() { defer readers.Done(); outputErr <- persistOutput(ctx, m.store, conn, dispatch.RunID, "stderr", stderr) }()
+	go func() {
+		defer readers.Done()
+		outputErrors <- persistOutput(m, m.store, dispatch.RunID, "stdout", stdout)
+	}()
+	go func() {
+		defer readers.Done()
+		outputErrors <- persistOutput(m, m.store, dispatch.RunID, "stderr", stderr)
+	}()
 
 	var taskTimeout time.Duration
 	if dispatch.TimeoutMs > 0 {
 		taskTimeout = time.Duration(dispatch.TimeoutMs) * time.Millisecond
 	}
-	deadline, deadlineErr := calculateExecutionDeadline(startedAt, taskTimeout, time.Local)
-	if deadlineErr != nil {
+	deadline, err := calculateExecutionDeadline(startedAt, taskTimeout, time.Local)
+	if err != nil {
 		killProcessTree(command)
+		_ = command.Wait()
+		readers.Wait()
+		m.finishRunningRun(dispatch, RunStatusFailed, err.Error(), nil)
 		return
 	}
 	timer := time.NewTimer(time.Until(deadline.at))
@@ -281,7 +293,7 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 	status := RunStatusFailed
 	message := ""
 	finished := false
-	outputReadersDone := 0
+	readersDone := 0
 	for !finished {
 		select {
 		case waitErr = <-waitDone:
@@ -295,6 +307,9 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 					message = waitErr.Error()
 				}
 			}
+			// Bash may exit while a background descendant still holds a pipe.
+			// End the process group before waiting for both output readers.
+			killProcessTree(command)
 			finished = true
 		case <-timer.C:
 			status = RunStatusTimedOut
@@ -308,8 +323,8 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 			killProcessTree(command)
 			waitErr = <-waitDone
 			finished = true
-		case readErr := <-outputErr:
-			outputReadersDone++
+		case readErr := <-outputErrors:
+			readersDone++
 			if readErr != nil {
 				status = RunStatusFailed
 				message = fmt.Sprintf("persist execution output: %v", readErr)
@@ -319,19 +334,22 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 			}
 		}
 	}
+
 	readers.Wait()
-	for i := outputReadersDone; i < 2; i++ {
-		if readErr := <-outputErr; readErr != nil && message == "" {
+	for i := readersDone; i < 2; i++ {
+		if readErr := <-outputErrors; readErr != nil && message == "" {
 			status = RunStatusFailed
 			message = fmt.Sprintf("persist execution output: %v", readErr)
 		}
 	}
+	m.finishRunningRun(dispatch, status, message, waitErr)
+}
 
-	record, err := m.store.GetRun(context.Background(), dispatch.RunID)
-	if err != nil {
-		return
-	}
-	finishedAt := time.Now().UTC()
+func (m *Manager) finishWithoutStart(dispatch workerprotocol.WorkerExecutionDispatch, cause error) {
+	m.finishRun(dispatch, RunStatusFailed, cause.Error(), nil)
+}
+
+func (m *Manager) finishRunningRun(dispatch workerprotocol.WorkerExecutionDispatch, status RunStatus, message string, waitErr error) {
 	var exitCode *int
 	if waitErr != nil {
 		var exitErr *exec.ExitError
@@ -340,26 +358,23 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 			exitCode = &code
 		}
 	}
+	m.finishRun(dispatch, status, message, exitCode)
+}
+
+func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, status RunStatus, message string, exitCode *int) {
+	record, err := m.store.GetRun(context.Background(), dispatch.RunID)
+	if err != nil {
+		return
+	}
+	finishedAt := time.Now().UTC()
 	if err := m.store.MarkRunCompleted(context.Background(), dispatch.RunID, status, finishedAt, exitCode, message, record.LastOutputSequence); err != nil {
+		log.Printf("persist completion for worker run %q: %v", dispatch.RunID, err)
 		return
 	}
 	_ = m.writeEnvelope(context.Background(), "execution:completed", workerprotocol.WorkerExecutionCompleted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, FinishedAtMs: finishedAt.UnixMilli(),
 		Status: workerprotocol.Status(status), ExitCode: valueOrZero(exitCode),
 		LastOutputSequence: record.LastOutputSequence, Error: message,
-	})
-}
-
-func (m *Manager) finishWithoutStart(ctx context.Context, dispatch workerprotocol.WorkerExecutionDispatch, cause error) {
-	now := time.Now().UTC()
-	record, err := m.store.GetRun(context.Background(), dispatch.RunID)
-	if err != nil {
-		return
-	}
-	_ = m.store.MarkRunCompleted(context.Background(), dispatch.RunID, RunStatusFailed, now, nil, cause.Error(), record.LastOutputSequence)
-	_ = conn.writeEnvelope(context.Background(), "execution:completed", workerprotocol.WorkerExecutionCompleted{
-		RunID: dispatch.RunID, TaskID: dispatch.TaskID, FinishedAtMs: now.UnixMilli(),
-		Status: workerprotocol.StatusFailed, LastOutputSequence: record.LastOutputSequence, Error: cause.Error(),
 	})
 }
 
@@ -370,7 +385,7 @@ func valueOrZero(value *int) int {
 	return *value
 }
 
-func persistOutput(manager *Manager, store *RunStore, runID, stream string, source interface{ Read([]byte) (int, error) }) error {
+func persistOutput(manager *Manager, store *RunStore, runID, stream string, source io.Reader) error {
 	buffer := make([]byte, 32*1024)
 	for {
 		n, readErr := source.Read(buffer)
@@ -384,11 +399,10 @@ func persistOutput(manager *Manager, store *RunStore, runID, stream string, sour
 			})
 		}
 		if readErr != nil {
-			if readErr == io.EOF {
+			if errors.Is(readErr, io.EOF) {
 				return nil
 			}
 			return readErr
 		}
 	}
 }
-
