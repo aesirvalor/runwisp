@@ -22,6 +22,17 @@ func (c *Connection) handleExecutionDispatch(ctx context.Context, payload []byte
 	if err := json.Unmarshal(payload, &dispatch); err != nil {
 		return fmt.Errorf("decode execution dispatch: %w", err)
 	}
+	// The generated type uses an int with omitzero, so inspect the raw
+	// optional field to distinguish an omitted timeout from an explicit zero.
+	var optionalFields struct {
+		TimeoutMs *int `json:"timeoutMs"`
+	}
+	if err := json.Unmarshal(payload, &optionalFields); err != nil {
+		return fmt.Errorf("decode execution dispatch options: %w", err)
+	}
+	if optionalFields.TimeoutMs != nil && *optionalFields.TimeoutMs < 1 {
+		return c.rejectDispatch(ctx, dispatch.RunID, dispatch.TaskID, "invalid_dispatch", "timeoutMs must be at least 1 when provided")
+	}
 	if dispatch.RunID == "" || dispatch.TaskID == "" {
 		return fmt.Errorf("execution dispatch is missing runId or taskId")
 	}
