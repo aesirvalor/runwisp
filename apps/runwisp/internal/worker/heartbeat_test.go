@@ -190,7 +190,7 @@ func TestRunDetectsUnresponsiveController(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection, err := connect(context.Background(), Config{
-		ControllerURL: serverURL, Credential: "test-token", Version: "test", Concurrency: 1,
+		WorkerID: "worker-heartbeat-test", ControllerURL: serverURL, Credential: "test-token", Version: "test", Concurrency: 1,
 	}, server.Client())
 	if err != nil {
 		t.Fatalf("connect: %v", err)
