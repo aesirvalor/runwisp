@@ -22,8 +22,8 @@ const (
 // retries transient connection failures and unexpected session termination.
 // A controller:goodbye with retry=false is treated as an intentional stop.
 func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
-	if cfg.ControllerURL == nil || cfg.Credential == "" {
-		return fmt.Errorf("worker lifecycle requires a controller URL and credential")
+	if cfg.ControllerURL == nil || cfg.Credential == "" || !validWorkerID(cfg.WorkerID) {
+		return fmt.Errorf("worker lifecycle requires a valid worker ID, controller URL, and credential")
 	}
 	return runWith(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
 		return conn.Run(ctx, inventory)
