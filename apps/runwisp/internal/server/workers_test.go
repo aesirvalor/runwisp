@@ -289,6 +289,12 @@ func TestWorkerExecutionLifecycleMessagesPersistBeforeOutputAck(t *testing.T) {
 		RunID: "run-1", TaskID: "task-1", FinishedAtMs: now.Add(3 * time.Second).UnixMilli(),
 		Status: workerprotocol.StatusSucceeded, LastOutputSequence: 0,
 	})
+	completionAck := readEnvelope()
+	require.Equal(t, "execution:completed:ack", completionAck.Type)
+	var completedAck workerprotocol.WorkerExecutionCompletedAck
+	require.NoError(t, json.Unmarshal(completionAck.Data, &completedAck))
+	require.Equal(t, "run-1", completedAck.RunID)
+	require.Equal(t, "task-1", completedAck.TaskID)
 	require.Eventually(t, func() bool {
 		rec, getErr := workerDB.GetWorkerExecution(context.Background(), "worker-1", "run-1")
 		return getErr == nil && rec.Status == "succeeded" && rec.FinishedAt != nil
