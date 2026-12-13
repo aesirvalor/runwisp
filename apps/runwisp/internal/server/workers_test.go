@@ -395,3 +395,70 @@ func TestWorkerCompletionAckIsIndependentOfOutstandingOutput(t *testing.T) {
 	send("execution:completed", completion)
 	require.Equal(t, "execution:completed:ack", readEnvelope().Type)
 }
+
+
+func TestWorkerReconnectWithNewBootMarksUnreportedExecutionsInterrupted(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	token := "rwk_worker_restart_reconcile"
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(ctx, "worker-1", "credential-1", "build-host", sha256.Sum256([]byte(token)), now))
+	require.NoError(t, workerDB.RegisterWorkerSession(ctx, "worker-1", "credential-1", "old-session", "boot-old",
+		"1.0.0", "linux", "amd64", "build-host", 2, []string{}, now))
+	require.NoError(t, workerDB.DisconnectWorker(ctx, "worker-1", "old-session", "connection_closed", now.Add(time.Second)))
+
+	_, created, err := workerDB.CreateDispatchedWorkerExecution(ctx, "worker-1", "run-old-boot", "task-1", "backup", now)
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NoError(t, workerDB.AcceptWorkerExecution(ctx, "worker-1", "run-old-boot", "task-1", now))
+	require.NoError(t, workerDB.StartWorkerExecution(ctx, "worker-1", "run-old-boot", "task-1", now))
+
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+	httpServer := httptest.NewServer(s.router)
+	defer httpServer.Close()
+
+	sessionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.Dial(sessionCtx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws", &websocket.DialOptions{
+		HTTPHeader: headers, Subprotocols: []string{workerSubprotocol},
+	})
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	send := func(messageType string, payload any) {
+		t.Helper()
+		data, marshalErr := json.Marshal(payload)
+		require.NoError(t, marshalErr)
+		frame, marshalErr := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: data})
+		require.NoError(t, marshalErr)
+		require.NoError(t, conn.Write(sessionCtx, websocket.MessageText, frame))
+	}
+	send("worker:hello", workerprotocol.WorkerHello{
+		WorkerID: "worker-1", BootID: "boot-new", Version: "1.0.0", Os: "linux", Arch: "amd64",
+		Host: "build-host", Concurrency: 2, Capabilities: []string{},
+	})
+
+	_, payload, err := conn.Read(sessionCtx)
+	require.NoError(t, err)
+	var welcome workerprotocol.WorkerEnvelope
+	require.NoError(t, json.Unmarshal(payload, &welcome))
+	require.Equal(t, "controller:welcome", welcome.Type)
+
+	heartbeat := workerprotocol.WorkerHeartbeat{
+		BootID: "boot-new", SentAtMs: time.Now().UnixMilli(),
+		ActiveCount: 0, Capacity: 2, ActiveExecutions: []workerprotocol.WorkerExecutionRef{},
+	}
+	send("worker:heartbeat", heartbeat)
+	send("worker:heartbeat", heartbeat)
+
+	require.Eventually(t, func() bool {
+		record, getErr := workerDB.GetWorkerExecution(ctx, "worker-1", "run-old-boot")
+		return getErr == nil && record.Status == "interrupted"
+	}, time.Second, 10*time.Millisecond)
+
+	record, err := workerDB.GetWorkerExecution(ctx, "worker-1", "run-old-boot")
+	require.NoError(t, err)
+	require.Contains(t, record.Error, "process restarted")
+}
