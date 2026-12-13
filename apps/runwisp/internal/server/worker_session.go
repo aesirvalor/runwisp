@@ -156,8 +156,18 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID)
 }
 
+func validWorkerProfileID(id string) bool {
+	if len(id) < 1 || len(id) > 128 { return false }
+	for i, r := range id {
+		valid := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
+			(i > 0 && (r == '-' || r == '_' || r == '.'))
+		if !valid { return false }
+	}
+	return true
+}
+
 func validWorkerHello(hello workerprotocol.WorkerHello) bool {
-	if hello.BootID == "" || len(hello.BootID) > 128 || hello.Capabilities == nil ||
+	if !validWorkerProfileID(hello.WorkerID) || hello.BootID == "" || len(hello.BootID) > 128 || hello.Capabilities == nil ||
 		hello.Version == "" || len(hello.Version) > 64 ||
 		hello.Os == "" || len(hello.Os) > 32 ||
 		hello.Arch == "" || len(hello.Arch) > 32 ||
