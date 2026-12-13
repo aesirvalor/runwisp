@@ -284,3 +284,45 @@ func TestManagerEnforcesTaskTimeout(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if record.Status != RunStatusTimedOut { t.Fatalf("stored status = %q, want timed_out", record.Status) }
 }
+
+
+func TestManagerReplaysDurableCompletionAfterWorkerRestart(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/worker.db"
+	store, err := OpenRunStore(path)
+	if err != nil { t.Fatal(err) }
+	_, _, err = store.AcceptRun(ctx, "restart-completion", "task-1", "restart test", "boot-old", time.Now())
+	if err != nil { t.Fatal(err) }
+	if err := store.MarkRunCompleted(ctx, "restart-completion", RunStatusInterrupted, time.Now(), nil, "worker restarted", -1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil { t.Fatal(err) }
+
+	// Reopen as a new Worker process. The terminal record remains pending.
+	store, err = OpenRunStore(path)
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(ctx, store, "boot-new", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	if err := manager.ReplayCompleted(ctx, conn); err != nil { t.Fatal(err) }
+	message := nextManagerMessage(t, messages)
+	if message.Type != "execution:completed" { t.Fatalf("message = %q, want execution:completed", message.Type) }
+	var completed workerprotocol.WorkerExecutionCompleted
+	if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+	if completed.RunID != "restart-completion" || completed.Status != workerprotocol.StatusInterrupted {
+		t.Fatalf("unexpected replayed completion: %+v", completed)
+	}
+
+	ackData, err := json.Marshal(workerprotocol.WorkerExecutionCompletedAck{RunID: completed.RunID, TaskID: completed.TaskID})
+	if err != nil { t.Fatal(err) }
+	ackFrame, err := json.Marshal(workerprotocol.WorkerEnvelope{Type: "execution:completed:ack", Data: ackData})
+	if err != nil { t.Fatal(err) }
+	if err := conn.handleControllerMessage(ctx, ackFrame); err != nil { t.Fatal(err) }
+	pending, err := store.ListPendingCompletions(ctx)
+	if err != nil { t.Fatal(err) }
+	if len(pending) != 0 { t.Fatalf("pending completions after ACK = %d, want 0", len(pending)) }
+}
