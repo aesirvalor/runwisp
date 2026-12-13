@@ -375,6 +375,13 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_completion_persistence_failed"
 					return
 				}
+				// The Worker may discard its durable completion only after this ACK.
+				if err := writeWorkerEnvelope(conn, "execution:completed:ack", workerprotocol.WorkerExecutionCompletedAck{
+					RunID: completed.RunID, TaskID: completed.TaskID,
+				}); err != nil {
+					reason = "execution_completion_ack_failed"
+					return
+				}
 			case "worker:heartbeat":
 				var heartbeat workerprotocol.WorkerHeartbeat
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &heartbeat) != nil || heartbeat.ActiveExecutions == nil || !validWorkerHeartbeat(heartbeat, bootID) {
