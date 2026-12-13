@@ -96,3 +96,31 @@ func TestReconnectDelayUsesBackoffCapAndRetryAfter(t *testing.T) {
 		t.Fatalf("retry-after delay = %s, want %s", got, retryAfter)
 	}
 }
+
+func TestRunStopsWhenControllerExplicitlyDisablesRetry(t *testing.T) {
+	ctx := context.Background()
+	connectCalls := 0
+	waitCalls := 0
+	err := runWith(
+		ctx,
+		Config{},
+		nil,
+		func(context.Context, Config) (*Connection, error) {
+			connectCalls++
+			return &Connection{}, nil
+		},
+		func(context.Context, *Connection, InventoryFunc) error {
+			return &ControllerShutdownError{Code: "credential_revoked", Message: "worker credential revoked", Retry: false}
+		},
+		func(context.Context, time.Duration) bool {
+			waitCalls++
+			return true
+		},
+	)
+	if err == nil {
+		t.Fatal("runWith returned nil, want controller shutdown error")
+	}
+	if connectCalls != 1 || waitCalls != 0 {
+		t.Fatalf("calls: connect=%d wait=%d; want connect=1 wait=0", connectCalls, waitCalls)
+	}
+}
