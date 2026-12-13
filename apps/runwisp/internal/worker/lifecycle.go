@@ -36,6 +36,7 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 	}()
 
 	return runWith(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
+		conn.RunStore = store
 		return conn.Run(ctx, inventory)
 	}, waitReconnect)
 }
