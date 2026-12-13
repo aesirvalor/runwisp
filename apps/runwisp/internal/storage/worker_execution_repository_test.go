@@ -37,13 +37,11 @@ func TestWorkerExecutionPersistenceAndOutputOrdering(t *testing.T) {
 	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "run-1", "task-1", now.Add(3*time.Second)))
 
 	ack, err := db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
-		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello
-"}, now.Add(4*time.Second))
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello\n"}, now.Add(4*time.Second))
 	require.NoError(t, err)
 	require.EqualValues(t, 0, ack)
 	ack, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
-		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello
-"}, now.Add(5*time.Second))
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello\n"}, now.Add(5*time.Second))
 	require.NoError(t, err)
 	require.EqualValues(t, 0, ack)
 	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
@@ -73,8 +71,7 @@ func TestWorkerExecutionPersistenceAndOutputOrdering(t *testing.T) {
 	chunks, err := db.ListWorkerExecutionOutput(ctx, "worker-1", "run-1", -1, 10)
 	require.NoError(t, err)
 	require.Equal(t, []WorkerExecutionOutputChunk{
-		{Sequence: 0, Stream: "stdout", Data: "hello
-"},
+		{Sequence: 0, Stream: "stdout", Data: "hello\n"},
 		{Sequence: 1, Stream: "stderr", Data: "done"},
 	}, chunks)
 	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "run-1", "task-1", "succeeded",
