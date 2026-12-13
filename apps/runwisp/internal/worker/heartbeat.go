@@ -114,6 +114,14 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		}
 	}
 
+	// This second snapshot is the reconciliation barrier: the Controller has
+	// received all output and completion records that the Worker could replay.
+	// The first heartbeat remains early so a large replay does not look idle.
+	if err := c.sendHeartbeat(ctx, inventory()); err != nil {
+		_ = c.Close()
+		return fmt.Errorf("send reconciled worker heartbeat: %w", err)
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
