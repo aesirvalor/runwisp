@@ -30,7 +30,12 @@ function comment(text, indent = "") {
     );
 }
 
-function collectProtocolSchemas(document, channelNames, envelopeName) {
+function collectProtocolSchemas(
+    document,
+    channelNames,
+    envelopeName,
+    additionalRoots = [],
+) {
     const schemas = document.components.schemas;
     const messages = document.components.messages;
     const names = new Set([envelopeName]);
@@ -57,6 +62,7 @@ function collectProtocolSchemas(document, channelNames, envelopeName) {
     }
 
     visitSchema(schemas[envelopeName]);
+    for (const name of additionalRoots) visitSchema(schemas[name]);
 
     for (const channelName of channelNames) {
         const channel = document.channels[channelName];
@@ -78,6 +84,12 @@ export function generateStationGo(document) {
         document,
         ["daemonToStation", "stationToDaemon"],
         "Envelope",
+        [
+            "TasksSyncResult",
+            "LogSubscribeResult",
+            "LogSearchResult",
+            "UploadRequestResult",
+        ],
     );
     return generateGo(document, names, "protocol");
 }
