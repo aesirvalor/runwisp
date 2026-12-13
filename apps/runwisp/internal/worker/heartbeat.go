@@ -107,6 +107,12 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 			return fmt.Errorf("replay pending worker output: %w", err)
 		}
 	}
+	if c.Manager != nil {
+		if err := c.Manager.ReplayCompleted(ctx, c); err != nil {
+			_ = c.Close()
+			return fmt.Errorf("replay completed worker executions: %w", err)
+		}
+	}
 
 	for {
 		select {
