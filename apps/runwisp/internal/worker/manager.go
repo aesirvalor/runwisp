@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"sort"
 	"sync"
 	"time"
 
@@ -32,7 +31,6 @@ type Manager struct {
 	session *Connection
 	wg      sync.WaitGroup
 	outputLocks sync.Map // run ID -> *sync.Mutex; preserves stdout/stderr sequence order
-	completed map[string]workerprotocol.WorkerExecutionCompleted
 }
 
 func NewManager(parent context.Context, store *RunStore, bootID string, concurrency int) (*Manager, error) {
@@ -43,7 +41,6 @@ func NewManager(parent context.Context, store *RunStore, bootID string, concurre
 	return &Manager{
 		store: store, bootID: bootID, concurrency: concurrency,
 		ctx: ctx, cancel: cancel, active: make(map[string]context.CancelFunc),
-		completed: make(map[string]workerprotocol.WorkerExecutionCompleted),
 	}, nil
 }
 
@@ -151,28 +148,21 @@ func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) err
 // process after reconnect. The Controller must treat completion by RunID as
 // idempotent because a prior session may have delivered the same event.
 func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
-	m.mu.Lock()
-	completed := make([]workerprotocol.WorkerExecutionCompleted, 0, len(m.completed))
-	for _, result := range m.completed {
-		completed = append(completed, result)
-	}
-	m.mu.Unlock()
-	sort.Slice(completed, func(i, j int) bool {
-		return completed[i].FinishedAtMs < completed[j].FinishedAtMs
-	})
-	for _, result := range completed {
-		if err := conn.writeEnvelope(ctx, "execution:completed", result); err != nil {
-			return err
+	records, err := m.store.ListPendingCompletions(ctx)
+	if err != nil { return fmt.Errorf("list pending worker completions: %w", err) }
+	for _, record := range records {
+		if record.FinishedAt == nil { return fmt.Errorf("terminal worker run %q has no finish timestamp", record.RunID) }
+		var exitCode int
+		if record.ExitCode != nil { exitCode = *record.ExitCode }
+		result := workerprotocol.WorkerExecutionCompleted{
+			RunID: record.RunID, TaskID: record.TaskID, FinishedAtMs: record.FinishedAt.UnixMilli(),
+			Status: workerprotocol.Status(record.Status), ExitCode: exitCode,
+			LastOutputSequence: record.LastOutputSequence, Error: record.Error,
 		}
+		if err := conn.writeEnvelope(ctx, "execution:completed", result); err != nil { return err }
 	}
-	m.mu.Lock()
-	for _, result := range completed {
-		delete(m.completed, result.RunID)
-	}
-	m.mu.Unlock()
 	return nil
 }
-
 func (m *Manager) Cancel(runID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -439,12 +429,10 @@ func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, sta
 	}
 	sendCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// The terminal row is the durable outbox. Keep replaying it until the
+	// Controller confirms that its own SQLite commit has completed.
 	if err := m.writeEnvelope(sendCtx, "execution:completed", result); err != nil {
-		// Only retain completions that could not be sent. While disconnected,
-		// no new dispatches arrive, so this backlog is bounded by concurrency.
-		m.mu.Lock()
-		m.completed[dispatch.RunID] = result
-		m.mu.Unlock()
+		log.Printf("send completion for worker run %q; it will be replayed: %v", dispatch.RunID, err)
 	}
 }
 
