@@ -125,7 +125,7 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection, err := connect(context.Background(), Config{
-		ControllerURL: serverURL, Credential: "test-token", Version: "test", Concurrency: 3,
+		WorkerID: "worker-heartbeat-test", ControllerURL: serverURL, Credential: "test-token", Version: "test", Concurrency: 3,
 	}, server.Client())
 	if err != nil {
 		t.Fatalf("connect: %v", err)
