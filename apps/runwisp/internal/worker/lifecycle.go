@@ -25,6 +25,16 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 	if cfg.ControllerURL == nil || cfg.Credential == "" || !validWorkerID(cfg.WorkerID) {
 		return fmt.Errorf("worker lifecycle requires a valid worker ID, controller URL, and credential")
 	}
+	cfg, store, err := initializeWorker(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("initialize worker state: %w", err)
+	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			log.Printf("close worker state database: %v", err)
+		}
+	}()
+
 	return runWith(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
 		return conn.Run(ctx, inventory)
 	}, waitReconnect)
@@ -123,4 +133,29 @@ func waitReconnect(ctx context.Context, delay time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+
+// initializeWorker opens durable state and reconciles stale executions exactly
+// once per process, before the first Controller connection attempt.
+func initializeWorker(ctx context.Context, cfg Config) (Config, *RunStore, error) {
+	if cfg.StatePath == "" {
+		return cfg, nil, fmt.Errorf("worker state database path is required")
+	}
+	if cfg.BootID == "" {
+		bootID, err := newBootID()
+		if err != nil {
+			return cfg, nil, fmt.Errorf("generate worker boot ID: %w", err)
+		}
+		cfg.BootID = bootID
+	}
+	store, err := OpenRunStore(cfg.StatePath)
+	if err != nil {
+		return cfg, nil, err
+	}
+	if _, err := store.RecoverAfterRestart(ctx, time.Now().UTC()); err != nil {
+		_ = store.Close()
+		return cfg, nil, fmt.Errorf("recover unfinished worker runs: %w", err)
+	}
+	return cfg, store, nil
 }
