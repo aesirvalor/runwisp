@@ -30,10 +30,10 @@ func TestWorkerCredentialLifecycle(t *testing.T) {
 	_, err = db.AuthenticateWorkerCredential(ctx, "unknown")
 	require.ErrorIs(t, err, ErrWorkerCredentialInvalid)
 
-	require.NoError(t, db.RevokeWorkerCredential(ctx, credential.ID, now.Add(time.Minute)))
+	require.NoError(t, db.RevokeWorkerCredential(ctx, credential.WorkerID, credential.ID, now.Add(time.Minute)))
 	_, err = db.AuthenticateWorkerCredential(ctx, token)
 	require.ErrorIs(t, err, ErrWorkerCredentialInvalid)
-	require.ErrorIs(t, db.RevokeWorkerCredential(ctx, credential.ID, now.Add(2*time.Minute)), ErrNotFound)
+	require.ErrorIs(t, db.RevokeWorkerCredential(ctx, credential.WorkerID, credential.ID, now.Add(2*time.Minute)), ErrNotFound)
 }
 
 func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
