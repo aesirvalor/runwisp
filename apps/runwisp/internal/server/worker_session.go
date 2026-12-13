@@ -135,7 +135,17 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		if errors.Is(err, storage.ErrWorkerSessionActive) {
-			_ = conn.Close(websocket.StatusPolicyViolation, "this worker identity already has an active session; disconnect it before connecting another instance")
+			if srv.eventBus != nil {
+				srv.eventBus.Publish(events.EventWorkerConnectionRejected, events.WorkerConnectionRejectedEvent{
+					WorkerID: hello.WorkerID, Reason: "already_connected",
+				})
+			}
+			_ = writeWorkerEnvelope(conn, "controller:goodbye", workerprotocol.ControllerGoodbye{
+				Code: "worker_already_connected",
+				Message: "this worker identity already has an active session; disconnect it before connecting another instance",
+				Retry: false,
+			})
+			_ = conn.Close(websocket.StatusPolicyViolation, "worker identity already connected")
 			return
 		}
 		_ = conn.Close(websocket.StatusInternalError, "worker registration failed")
