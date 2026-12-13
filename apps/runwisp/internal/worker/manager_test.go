@@ -59,6 +59,7 @@ func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
 
 	dispatch := workerprotocol.WorkerExecutionDispatch{
 		RunID: "manager-run-1", TaskID: "task-1", TaskName: "Output test",
@@ -105,6 +106,7 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
 
 	first := workerprotocol.WorkerExecutionDispatch{
 		RunID: "manager-run-active", TaskID: "task-1", TaskName: "Long run", Script: "sleep 30",
