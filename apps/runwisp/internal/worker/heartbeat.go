@@ -54,16 +54,13 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		inventory = func() []workerprotocol.WorkerExecutionRef { return []workerprotocol.WorkerExecutionRef{} }
 	}
 
-	readCtx, cancelRead := context.WithCancel(ctx)
-	defer cancelRead()
+	// The reader must outlive ctx cancellation so graceful shutdown can write goodbye.
 	reads := make(chan sessionReadResult, 1)
 	go func() {
 		for {
-			messageType, payload, err := c.Conn.Read(readCtx)
+			messageType, payload, err := c.Conn.Read(context.Background())
 			select {
 			case reads <- sessionReadResult{messageType: messageType, payload: payload, err: err}:
-			case <-readCtx.Done():
-				return
 			}
 			if err != nil {
 				return
@@ -91,9 +88,11 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 					c.gracefulShutdown(reads)
 					return ctx.Err()
 				}
+				_ = c.Close()
 				return fmt.Errorf("read controller session message: %w", result.err)
 			}
 			if result.messageType != websocket.MessageText {
+				_ = c.Close()
 				return fmt.Errorf("expected text controller session frame")
 			}
 			if err := c.handleControllerMessage(ctx, result.payload); err != nil {
