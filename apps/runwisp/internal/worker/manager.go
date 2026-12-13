@@ -5,7 +5,8 @@ package worker
 
 import (
 	"context"
-	"encoding/json"
+	"io"
+	"log"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -73,6 +74,23 @@ func (m *Manager) Inventory(ctx context.Context) ([]workerprotocol.WorkerExecuti
 		})
 	}
 	return refs, nil
+}
+
+func (m *Manager) InventorySnapshot() []workerprotocol.WorkerExecutionRef {
+	refs, err := m.Inventory(context.Background())
+	if err != nil {
+		log.Printf("read worker execution inventory: %v", err)
+		return []workerprotocol.WorkerExecutionRef{}
+	}
+	return refs
+}
+
+func (m *Manager) Cancel(runID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cancel, ok := m.active[runID]
+	if ok { cancel() }
+	return ok
 }
 
 func (m *Manager) handleDispatch(ctx context.Context, conn *Connection, dispatch workerprotocol.WorkerExecutionDispatch) error {
@@ -201,6 +219,7 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 	deadline, deadlineErr := calculateExecutionDeadline(startedAt, taskTimeout, time.Local)
 	if deadlineErr != nil {
 		killProcessTree(command)
+		return
 	}
 	timer := time.NewTimer(time.Until(deadline.at))
 	defer timer.Stop()
@@ -297,7 +316,7 @@ func persistOutput(ctx context.Context, store *RunStore, runID, stream string, s
 			}
 		}
 		if readErr != nil {
-			if readErr.Error() == "EOF" {
+			if readErr == io.EOF {
 				return nil
 			}
 			return readErr
@@ -308,4 +327,3 @@ func persistOutput(ctx context.Context, store *RunStore, runID, stream string, s
 	}
 }
 
-var _ = json.Valid
