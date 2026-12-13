@@ -31,6 +31,7 @@ const (
 	EventSystemSample    EventType = "system"
 	EventConfigStale     EventType = "config.stale"
 	EventTasksChanged    EventType = "tasks.changed"
+	EventWorkerConnectionRejected EventType = "worker.connection_rejected"
 )
 
 // AllEventTypes lists the run/log lifecycle events SubscribeAll fans out to.
@@ -75,6 +76,7 @@ func (ServiceFatalEvent) eventData()    {}
 func (SystemSampleEvent) eventData()    {}
 func (ConfigStaleEvent) eventData()     {}
 func (TasksChangedEvent) eventData()    {}
+func (WorkerConnectionRejectedEvent) eventData() {}
 
 // SystemSampleEvent carries a periodic system resource snapshot pushed to live
 // dashboards so they don't poll /api/system. Uptime is formatted server-side
@@ -101,6 +103,13 @@ type ConfigStaleEvent struct {
 // or an applied reload. It carries nothing;
 // dashboards refetch /api/tasks on it.
 type TasksChangedEvent struct{}
+
+// WorkerConnectionRejectedEvent reports an attempted connection using an
+// unregistered or mismatched Worker ID. It contains no credential material.
+type WorkerConnectionRejectedEvent struct {
+	WorkerID string `json:"workerId"`
+	Reason   string `json:"reason"`
+}
 
 // RunEvent tracks lifecycle updates for a run.
 //
