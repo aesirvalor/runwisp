@@ -191,6 +191,7 @@ func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 	defer manager.Close()
 
 	firstConn, firstMessages := newManagerTestConnection(t)
+	firstConn.Manager, firstConn.RunStore = manager, store
 	manager.AttachSession(firstConn)
 	dispatch := workerprotocol.WorkerExecutionDispatch{
 		RunID: "manager-run-reconnect", TaskID: "task-1", TaskName: "Reconnect test",
