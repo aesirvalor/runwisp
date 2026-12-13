@@ -41,12 +41,12 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 		}
 	}()
 
+	if inventory == nil {
+		inventory = manager.InventorySnapshot
+	}
 	return runWith(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
 		conn.RunStore = store
 		conn.Manager = manager
-		if inventory == nil {
-			inventory = manager.InventorySnapshot
-		}
 		return conn.Run(ctx, inventory)
 	}, waitReconnect)
 }
