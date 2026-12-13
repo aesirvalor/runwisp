@@ -225,7 +225,7 @@ class NotificationStore {
                     data,
                     z.object({
                         workerId: z.string().min(1).max(128),
-                        reason: z.enum(["unregistered_worker", "identity_mismatch"]),
+                        reason: z.enum(["unregistered_worker", "identity_mismatch", "already_connected"]),
                     }),
                 );
                 if (!parsed.success) {
@@ -234,7 +234,9 @@ class NotificationStore {
                 }
                 const detail = parsed.data.reason === "unregistered_worker"
                     ? "is not registered"
-                    : "does not match its credential";
+                    : parsed.data.reason === "already_connected"
+                      ? "already has an active session"
+                      : "does not match its credential";
                 toast.warning(`Worker connection rejected: ${parsed.data.workerId} ${detail}.`, { duration: 10000 });
             }),
             this.#events.subscribe("notification.created", onNotification("notification.created")),
