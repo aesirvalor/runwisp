@@ -15,6 +15,12 @@ import (
 
 const shutdownWriteTimeout = 2 * time.Second
 
+type sessionReadResult struct {
+	messageType websocket.MessageType
+	payload     []byte
+	err         error
+}
+
 // InventoryFunc returns the worker's complete current execution inventory.
 // It must not block; the heartbeat loop calls it once per heartbeat.
 type InventoryFunc func() []workerprotocol.WorkerExecutionRef
@@ -50,17 +56,12 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 
 	readCtx, cancelRead := context.WithCancel(ctx)
 	defer cancelRead()
-	type readResult struct {
-		messageType websocket.MessageType
-		payload     []byte
-		err         error
-	}
-	reads := make(chan readResult, 1)
+	reads := make(chan sessionReadResult, 1)
 	go func() {
 		for {
 			messageType, payload, err := c.Conn.Read(readCtx)
 			select {
-			case reads <- readResult{messageType: messageType, payload: payload, err: err}:
+			case reads <- sessionReadResult{messageType: messageType, payload: payload, err: err}:
 			case <-readCtx.Done():
 				return
 			}
@@ -82,14 +83,12 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 	for {
 		select {
 		case <-ctx.Done():
-			c.sendGoodbye()
-			_ = c.Close()
+			c.gracefulShutdown(reads)
 			return ctx.Err()
 		case result := <-reads:
 			if result.err != nil {
 				if ctx.Err() != nil {
-					c.sendGoodbye()
-					_ = c.Close()
+					c.gracefulShutdown(reads)
 					return ctx.Err()
 				}
 				return fmt.Errorf("read controller session message: %w", result.err)
@@ -168,10 +167,19 @@ func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) 
 	}
 }
 
-func (c *Connection) sendGoodbye() {
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownWriteTimeout)
-	defer cancel()
-	_ = c.writeEnvelope(ctx, "worker:goodbye", workerprotocol.WorkerGoodbye{
+func (c *Connection) gracefulShutdown(reads <-chan sessionReadResult) {
+	writeCtx, cancelWrite := context.WithTimeout(context.Background(), shutdownWriteTimeout)
+	_ = c.writeEnvelope(writeCtx, "worker:goodbye", workerprotocol.WorkerGoodbye{
 		Reason: "worker shutting down",
 	})
+	cancelWrite()
+
+	// Let the controller receive goodbye and close its side cleanly.
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), shutdownWriteTimeout)
+	defer cancelWait()
+	select {
+	case <-reads:
+	case <-waitCtx.Done():
+	}
+	_ = c.Close()
 }
