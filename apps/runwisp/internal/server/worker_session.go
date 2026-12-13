@@ -57,6 +57,22 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 	if srv.workerCredentialFailures.refuse(w, r) {
 		return
 	}
+	// The claimed ID is untrusted telemetry until the bearer credential is
+	// authenticated. It lets the UI report attempts to use unknown profiles
+	// even though those requests are rejected before the WebSocket handshake.
+	claimedWorkerID := r.Header.Get("X-RunWisp-Worker-ID")
+	if claimedWorkerID != "" && validWorkerProfileID(claimedWorkerID) {
+		if _, lookupErr := srv.workerDB.GetWorker(r.Context(), claimedWorkerID); errors.Is(lookupErr, storage.ErrWorkerNotFound) {
+			if srv.eventBus != nil {
+				srv.eventBus.Publish(events.EventWorkerConnectionRejected, events.WorkerConnectionRejectedEvent{
+					WorkerID: claimedWorkerID, Reason: "unregistered_worker",
+				})
+			}
+			srv.workerCredentialFailures.fail(w, r)
+			http.Error(w, "unregistered worker profile", http.StatusForbidden)
+			return
+		}
+	}
 	token := auth.BearerToken(r.Header.Get("Authorization"))
 	if token == "" {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
