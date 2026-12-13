@@ -125,7 +125,7 @@ func (db *SQLiteDatabase) RevokeWorkerCredential(ctx context.Context, workerID, 
 
 // RegisterWorkerSession atomically installs a new session for an authenticated
 // worker. A reconnect supersedes any older session for that identity.
-func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error {
+func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, credentialID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error {
 	if concurrency < 1 || sessionID == "" || bootID == "" {
 		return fmt.Errorf("invalid worker session metadata")
 	}
@@ -133,8 +133,8 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, s
 	if err != nil {
 		return err
 	}
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=?`,
-		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, now.UTC(), now.UTC(), now.UTC(), workerID)
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, session_credential_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=? AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=? AND c.revoked_at IS NULL)`,
+		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, credentialID, now.UTC(), now.UTC(), now.UTC(), workerID, credentialID)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,14 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, s
 		return err
 	}
 	if n == 0 {
-		return ErrWorkerNotFound
+		var exists int
+		if err := db.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workers WHERE worker_id=?)`, workerID).Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			return ErrWorkerNotFound
+		}
+		return ErrWorkerCredentialInvalid
 	}
 	return nil
 }
@@ -151,7 +158,7 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, s
 // UpdateWorkerHeartbeat updates inventory only when sessionID still owns the
 // worker identity. This prevents a superseded socket from overwriting a newer
 // session's state.
-func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, sessionID, bootID string, activeCount, capacity int, active []WorkerExecutionRecord, now time.Time) error {
+func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, credentialID, sessionID, bootID string, activeCount, capacity int, active []WorkerExecutionRecord, now time.Time) error {
 	if activeCount < 0 || capacity < 1 || activeCount != len(active) {
 		return fmt.Errorf("invalid worker heartbeat inventory")
 	}
@@ -159,8 +166,8 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, s
 	if err != nil {
 		return err
 	}
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET last_heartbeat_at=?, active_count=?, capacity=?, active_executions_json=?, inventory_boot_id=?, updated_at=? WHERE worker_id=? AND session_id=? AND boot_id=? AND status='online'`,
-		now.UTC(), activeCount, capacity, string(inventory), bootID, now.UTC(), workerID, sessionID, bootID)
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET last_heartbeat_at=?, active_count=?, capacity=?, active_executions_json=?, inventory_boot_id=?, updated_at=? WHERE worker_id=? AND session_id=? AND boot_id=? AND session_credential_id=? AND status='online' AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=workers.session_credential_id AND c.revoked_at IS NULL)`,
+		now.UTC(), activeCount, capacity, string(inventory), bootID, now.UTC(), workerID, sessionID, bootID, credentialID)
 	if err != nil {
 		return err
 	}
@@ -169,6 +176,14 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, s
 		return err
 	}
 	if n == 0 {
+		var revoked sql.NullTime
+		err := db.db.QueryRowContext(ctx, `SELECT revoked_at FROM worker_credentials WHERE worker_id=? AND credential_id=?`, workerID, credentialID).Scan(&revoked)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && revoked.Valid) {
+			return ErrWorkerCredentialInvalid
+		}
+		if err != nil {
+			return err
+		}
 		return ErrWorkerSessionStale
 	}
 	return nil
