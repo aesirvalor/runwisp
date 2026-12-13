@@ -50,6 +50,10 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 	if c.Welcome.HeartbeatIntervalMs <= 0 || c.Welcome.HeartbeatTimeoutMs <= c.Welcome.HeartbeatIntervalMs {
 		return fmt.Errorf("worker connection has invalid heartbeat settings")
 	}
+	if c.Manager != nil {
+		c.Manager.AttachSession(c)
+		defer c.Manager.DetachSession(c)
+	}
 	if inventory == nil {
 		inventory = func() []workerprotocol.WorkerExecutionRef { return []workerprotocol.WorkerExecutionRef{} }
 	}
