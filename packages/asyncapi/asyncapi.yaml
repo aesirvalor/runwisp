@@ -329,6 +329,11 @@ channels:
           - $ref: "#/components/messages/workerHeartbeat"
           - $ref: "#/components/messages/workerPong"
           - $ref: "#/components/messages/workerGoodbye"
+          - $ref: "#/components/messages/workerExecutionAccepted"
+          - $ref: "#/components/messages/workerExecutionRejected"
+          - $ref: "#/components/messages/workerExecutionStarted"
+          - $ref: "#/components/messages/workerExecutionOutput"
+          - $ref: "#/components/messages/workerExecutionCompleted"
 
   controllerToWorker:
     description: Frames sent by the controller to an authenticated worker.
@@ -338,6 +343,9 @@ channels:
           - $ref: "#/components/messages/controllerWelcome"
           - $ref: "#/components/messages/controllerPing"
           - $ref: "#/components/messages/controllerGoodbye"
+          - $ref: "#/components/messages/controllerExecutionDispatch"
+          - $ref: "#/components/messages/controllerExecutionCancel"
+          - $ref: "#/components/messages/controllerExecutionOutputAck"
 
 components:
   messages:
@@ -370,6 +378,38 @@ components:
       name: controller:goodbye
       summary: Controller -> worker. Session close and reconnect policy.
       payload: { $ref: "#/components/schemas/ControllerGoodbye" }
+    controllerExecutionDispatch:
+      name: execution:dispatch
+      summary: Controller -> worker. Dispatch one concrete run; the schedule is never sent to the worker.
+      payload: { $ref: "#/components/schemas/WorkerExecutionDispatch" }
+    controllerExecutionCancel:
+      name: execution:cancel
+      summary: Controller -> worker. Request cancellation of one active run.
+      payload: { $ref: "#/components/schemas/WorkerExecutionCancel" }
+    controllerExecutionOutputAck:
+      name: execution:output:ack
+      summary: Controller -> worker. Acknowledge output durably stored by the controller.
+      payload: { $ref: "#/components/schemas/WorkerExecutionOutputAck" }
+    workerExecutionAccepted:
+      name: execution:accepted
+      summary: Worker -> controller. Confirms the run was durably recorded.
+      payload: { $ref: "#/components/schemas/WorkerExecutionAccepted" }
+    workerExecutionRejected:
+      name: execution:rejected
+      summary: Worker -> controller. Refuses a dispatch without starting it.
+      payload: { $ref: "#/components/schemas/WorkerExecutionRejected" }
+    workerExecutionStarted:
+      name: execution:started
+      summary: Worker -> controller. Reports that the child process has started.
+      payload: { $ref: "#/components/schemas/WorkerExecutionStarted" }
+    workerExecutionOutput:
+      name: execution:output
+      summary: Worker -> controller. Sequenced stdout or stderr chunk, retained until acknowledged.
+      payload: { $ref: "#/components/schemas/WorkerExecutionOutput" }
+    workerExecutionCompleted:
+      name: execution:completed
+      summary: Worker -> controller. Terminal result after process exit and final output queueing.
+      payload: { $ref: "#/components/schemas/WorkerExecutionCompleted" }
 
     # --- authentication ------------------------------------------------------
     authInit:
@@ -612,6 +652,89 @@ components:
         retry: { type: boolean }
         retryAfterMs: { type: integer, minimum: 0, maximum: 3600000 }
       required: [code, retry]
+
+    WorkerExecutionDispatch:
+      type: object
+      description: |
+        One concrete run of a configured WorkerTask. runId is unique per
+        execution; taskId is the stable identity of the task definition.
+        The controller evaluates the task schedule and never sends a
+        schedule to the worker. script is a Bash-compatible script.
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        taskId: { type: string, minLength: 1, maxLength: 128 }
+        taskName: { type: string, minLength: 1, maxLength: 256 }
+        script: { type: string, minLength: 1, maxLength: 1048576 }
+        workingDirectory: { type: string, maxLength: 4096 }
+        timeoutMs: { type: integer, minimum: 1, maximum: 604800000 }
+      required: [runId, taskId, taskName, script]
+
+    WorkerExecutionAccepted:
+      type: object
+      description: The worker has durably stored this run before acknowledging acceptance.
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        taskId: { type: string, minLength: 1, maxLength: 128 }
+        acceptedAtMs: { type: integer, format: int64, minimum: 1 }
+      required: [runId, taskId, acceptedAtMs]
+
+    WorkerExecutionRejected:
+      type: object
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        taskId: { type: string, minLength: 1, maxLength: 128 }
+        code: { type: string, minLength: 1, maxLength: 64 }
+        message: { type: string, maxLength: 4096 }
+      required: [runId, taskId, code, message]
+
+    WorkerExecutionStarted:
+      type: object
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        taskId: { type: string, minLength: 1, maxLength: 128 }
+        startedAtMs: { type: integer, format: int64, minimum: 1 }
+      required: [runId, taskId, startedAtMs]
+
+    WorkerExecutionOutput:
+      type: object
+      description: Output chunks are ordered per run and retained until acknowledged.
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        sequence: { type: integer, format: int64, minimum: 0 }
+        stream: { type: string, enum: [stdout, stderr] }
+        data: { type: string, maxLength: 65536 }
+      required: [runId, sequence, stream, data]
+
+    WorkerExecutionOutputAck:
+      type: object
+      description: Cumulative acknowledgement after output through sequence is durably stored.
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        sequence: { type: integer, format: int64, minimum: 0 }
+      required: [runId, sequence]
+
+    WorkerExecutionCancel:
+      type: object
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        reason: { type: string, maxLength: 1024 }
+      required: [runId]
+
+    WorkerExecutionCompleted:
+      type: object
+      description: |
+        Terminal process result. lastOutputSequence is the final queued
+        output sequence, or -1 when the run produced no output. The controller
+        waits for all chunks through this sequence before finalizing logs.
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        taskId: { type: string, minLength: 1, maxLength: 128 }
+        finishedAtMs: { type: integer, format: int64, minimum: 1 }
+        status: { type: string, enum: [succeeded, failed, cancelled, timed_out, interrupted] }
+        exitCode: { type: integer }
+        lastOutputSequence: { type: integer, format: int64, minimum: -1 }
+        error: { type: string, maxLength: 4096 }
+      required: [runId, taskId, finishedAtMs, status, lastOutputSequence]
 
     # =========================================================================
     # Envelope and session
