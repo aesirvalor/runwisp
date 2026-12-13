@@ -151,3 +151,33 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if record.Status != RunStatusCancelled { t.Fatalf("status = %q, want cancelled", record.Status) }
 }
+
+func TestManagerShutdownMarksActiveExecutionInterrupted(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-shutdown", TaskID: "task-1", TaskName: "Shutdown test", Script: "sleep 30",
+	}
+	payload, _ := json.Marshal(dispatch)
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if message := nextManagerMessage(t, messages); message.Type != "execution:accepted" {
+		t.Fatalf("first message = %q, want accepted", message.Type)
+	}
+	if message := nextManagerMessage(t, messages); message.Type != "execution:started" {
+		t.Fatalf("second message = %q, want started", message.Type)
+	}
+
+	manager.Close()
+	record, err := store.GetRun(context.Background(), dispatch.RunID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != RunStatusInterrupted {
+		t.Fatalf("shutdown status = %q, want interrupted", record.Status)
+	}
+}
