@@ -44,8 +44,8 @@ func Connect(ctx context.Context, cfg Config) (*Connection, error) {
 // connect accepts an HTTP client so tests can trust an httptest TLS
 // certificate. Production always uses the default certificate verification.
 func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connection, error) {
-	if cfg.ControllerURL == nil || cfg.Credential == "" {
-		return nil, fmt.Errorf("worker connection requires a controller URL and credential")
+	if cfg.ControllerURL == nil || cfg.Credential == "" || !validWorkerID(cfg.WorkerID) {
+		return nil, fmt.Errorf("worker connection requires a valid worker ID, controller URL, and credential")
 	}
 
 	dialCtx, cancelDial := context.WithTimeout(ctx, handshakeTimeout)
