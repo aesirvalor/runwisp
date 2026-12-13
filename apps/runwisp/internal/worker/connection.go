@@ -53,13 +53,21 @@ func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connect
 
 	headers := make(http.Header)
 	headers.Set("Authorization", "Bearer "+cfg.Credential)
-	conn, _, err := websocket.Dial(dialCtx, cfg.WebSocketURL(), &websocket.DialOptions{
+	headers.Set("X-RunWisp-Worker-ID", cfg.WorkerID)
+	conn, response, err := websocket.Dial(dialCtx, cfg.WebSocketURL(), &websocket.DialOptions{
 		HTTPClient:      httpClient,
 		HTTPHeader:      headers,
 		Subprotocols:    []string{workerSubprotocol},
 		CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {
+		if response != nil && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
+			return nil, &ControllerShutdownError{
+				Code: "worker_registration_rejected",
+				Message: fmt.Sprintf("controller rejected worker registration (HTTP %d)", response.StatusCode),
+				Retry: false,
+			}
+		}
 		return nil, fmt.Errorf("connect to controller: %w", err)
 	}
 	closeOnError := func(err error) (*Connection, error) {
