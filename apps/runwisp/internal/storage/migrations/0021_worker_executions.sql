@@ -9,7 +9,7 @@ CREATE TABLE worker_executions (
     task_name TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN (
         'dispatched', 'accepted', 'running', 'completing',
-        'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted'
+        'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'rejected'
     )),
     dispatched_at_ms INTEGER NOT NULL,
     accepted_at_ms INTEGER,
@@ -17,6 +17,7 @@ CREATE TABLE worker_executions (
     finished_at_ms INTEGER,
     exit_code INTEGER,
     error TEXT NOT NULL DEFAULT '',
+    rejection_code TEXT NOT NULL DEFAULT '',
     last_output_sequence INTEGER NOT NULL DEFAULT -1,
     completion_status TEXT NOT NULL DEFAULT '',
     completion_last_output_sequence INTEGER NOT NULL DEFAULT -1,
