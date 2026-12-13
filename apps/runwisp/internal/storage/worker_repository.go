@@ -207,7 +207,7 @@ func (db *SQLiteDatabase) GetWorker(ctx context.Context, workerID string) (*Work
 
 // ListWorkers returns worker records ordered by creation time.
 func (db *SQLiteDatabase) ListWorkers(ctx context.Context) ([]WorkerRecord, error) {
-	rows, err := db.db.QueryContext(ctx, `SELECT worker_id, name, status, version, os, arch, host, boot_id, concurrency, capabilities_json, session_id, connected_at, last_heartbeat_at, active_count, capacity, active_executions_json, disconnected_at, disconnect_reason, created_at, updated_at FROM workers ORDER BY created_at, worker_id`)
+	rows, err := db.db.QueryContext(ctx, `SELECT worker_id, name, status, version, os, arch, host, boot_id, inventory_boot_id, concurrency, capabilities_json, session_id, connected_at, last_heartbeat_at, active_count, capacity, active_executions_json, disconnected_at, disconnect_reason, created_at, updated_at FROM workers ORDER BY created_at, worker_id`)
 	if err != nil {
 		return nil, err
 	}
