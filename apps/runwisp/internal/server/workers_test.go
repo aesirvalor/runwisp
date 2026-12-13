@@ -462,3 +462,85 @@ func TestWorkerReconnectWithNewBootMarksUnreportedExecutionsInterrupted(t *testi
 	require.NoError(t, err)
 	require.Contains(t, record.Error, "process restarted")
 }
+
+
+func TestWorkerCompletionReplayCanRecoverLostAcceptanceAndStart(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	token := "rwk_worker_completion_replay_lifecycle"
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(ctx, "worker-1", "credential-1", "build-host", sha256.Sum256([]byte(token)), now))
+	require.NoError(t, workerDB.RegisterWorkerSession(ctx, "worker-1", "credential-1", "old-session", "boot-old",
+		"1.0.0", "linux", "amd64", "build-host", 2, []string{}, now))
+	require.NoError(t, workerDB.DisconnectWorker(ctx, "worker-1", "old-session", "connection_closed", now.Add(time.Second)))
+	_, created, err := workerDB.CreateDispatchedWorkerExecution(ctx, "worker-1", "run-replayed", "task-1", "backup", now)
+	require.NoError(t, err)
+	require.True(t, created)
+
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+	httpServer := httptest.NewServer(s.router)
+	defer httpServer.Close()
+
+	sessionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.Dial(sessionCtx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws", &websocket.DialOptions{
+		HTTPHeader: headers, Subprotocols: []string{workerSubprotocol},
+	})
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	send := func(messageType string, payload any) {
+		t.Helper()
+		data, marshalErr := json.Marshal(payload)
+		require.NoError(t, marshalErr)
+		frame, marshalErr := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: data})
+		require.NoError(t, marshalErr)
+		require.NoError(t, conn.Write(sessionCtx, websocket.MessageText, frame))
+	}
+	readType := func(want string) {
+		t.Helper()
+		_, payload, readErr := conn.Read(sessionCtx)
+		require.NoError(t, readErr)
+		var envelope workerprotocol.WorkerEnvelope
+		require.NoError(t, json.Unmarshal(payload, &envelope))
+		require.Equal(t, want, envelope.Type)
+	}
+
+	send("worker:hello", workerprotocol.WorkerHello{
+		WorkerID: "worker-1", BootID: "boot-new", Version: "1.0.0", Os: "linux", Arch: "amd64",
+		Host: "build-host", Concurrency: 2, Capabilities: []string{},
+	})
+	readType("controller:welcome")
+
+	// The previous Worker accepted and ran this dispatch, but its lifecycle
+	// frames were lost. Its durable terminal replay must restore ordering.
+	send("execution:accepted", workerprotocol.WorkerExecutionAccepted{
+		RunID: "run-replayed", TaskID: "task-1", AcceptedAtMs: now.Add(2 * time.Second).UnixMilli(),
+	})
+	send("execution:started", workerprotocol.WorkerExecutionStarted{
+		RunID: "run-replayed", TaskID: "task-1", StartedAtMs: now.Add(3 * time.Second).UnixMilli(),
+	})
+	send("execution:completed", workerprotocol.WorkerExecutionCompleted{
+		RunID: "run-replayed", TaskID: "task-1", FinishedAtMs: now.Add(4 * time.Second).UnixMilli(),
+		Status: workerprotocol.StatusInterrupted, LastOutputSequence: -1,
+	})
+	readType("execution:completed:ack")
+
+	heartbeat := workerprotocol.WorkerHeartbeat{
+		BootID: "boot-new", SentAtMs: time.Now().UnixMilli(),
+		ActiveCount: 0, Capacity: 2, ActiveExecutions: []workerprotocol.WorkerExecutionRef{},
+	}
+	send("worker:heartbeat", heartbeat)
+	send("worker:heartbeat", heartbeat)
+
+	require.Eventually(t, func() bool {
+		record, getErr := workerDB.GetWorkerExecution(ctx, "worker-1", "run-replayed")
+		return getErr == nil && record.Status == "interrupted"
+	}, time.Second, 10*time.Millisecond)
+	record, err := workerDB.GetWorkerExecution(ctx, "worker-1", "run-replayed")
+	require.NoError(t, err)
+	require.Equal(t, "interrupted", record.Status)
+	require.NotContains(t, record.Error, "process restarted")
+}
