@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"sort"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ type Manager struct {
 	session *Connection
 	wg      sync.WaitGroup
 	outputLocks sync.Map // run ID -> *sync.Mutex; preserves stdout/stderr sequence order
+	completed map[string]workerprotocol.WorkerExecutionCompleted
 }
 
 func NewManager(parent context.Context, store *RunStore, bootID string, concurrency int) (*Manager, error) {
@@ -41,6 +43,7 @@ func NewManager(parent context.Context, store *RunStore, bootID string, concurre
 	return &Manager{
 		store: store, bootID: bootID, concurrency: concurrency,
 		ctx: ctx, cancel: cancel, active: make(map[string]context.CancelFunc),
+		completed: make(map[string]workerprotocol.WorkerExecutionCompleted),
 	}, nil
 }
 
@@ -139,6 +142,27 @@ func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) err
 			}); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// ReplayCompleted resends terminal events produced during this Worker
+// process after reconnect. The Controller must treat completion by RunID as
+// idempotent because a prior session may have delivered the same event.
+func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
+	m.mu.Lock()
+	completed := make([]workerprotocol.WorkerExecutionCompleted, 0, len(m.completed))
+	for _, result := range m.completed {
+		completed = append(completed, result)
+	}
+	m.mu.Unlock()
+	sort.Slice(completed, func(i, j int) bool {
+		return completed[i].FinishedAtMs < completed[j].FinishedAtMs
+	})
+	for _, result := range completed {
+		if err := conn.writeEnvelope(ctx, "execution:completed", result); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -403,11 +427,15 @@ func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, sta
 		log.Printf("persist completion for worker run %q: %v", dispatch.RunID, err)
 		return
 	}
-	m.sendEnvelope("execution:completed", workerprotocol.WorkerExecutionCompleted{
+	result := workerprotocol.WorkerExecutionCompleted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, FinishedAtMs: finishedAt.UnixMilli(),
 		Status: workerprotocol.Status(status), ExitCode: valueOrZero(exitCode),
 		LastOutputSequence: record.LastOutputSequence, Error: message,
-	})
+	}
+	m.mu.Lock()
+	m.completed[dispatch.RunID] = result
+	m.mu.Unlock()
+	m.sendEnvelope("execution:completed", result)
 }
 
 func valueOrZero(value *int) int {
