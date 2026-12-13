@@ -166,6 +166,7 @@ func runDaemon(mode daemonMode, f Flags, headless bool) (err error) {
 
 	srv, err := server.New(server.Options{
 		DB:                  svc.DB,
+		WorkerDB:            svc.DB,
 		NotificationDB:      svc.DB,
 		NotificationHub:     svc.Notify.Hub,
 		TaskManager:         svc.TaskManager,
