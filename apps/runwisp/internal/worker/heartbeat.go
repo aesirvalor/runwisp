@@ -114,8 +114,9 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		}
 	}
 
-	// This second snapshot is the reconciliation barrier: the Controller has
-	// received all output and completion records that the Worker could replay.
+	// This second snapshot marks the end of the initial replay pass. Output
+	// beyond the first page continues as cumulative ACKs arrive; the Controller
+	// keeps completing runs pending until their promised final sequence arrives.
 	// The first heartbeat remains early so a large replay does not look idle.
 	if err := c.sendHeartbeat(ctx, inventory()); err != nil {
 		_ = c.Close()
