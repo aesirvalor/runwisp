@@ -423,9 +423,9 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					return
 				}
 				heartbeatCount++
-				// The Worker sends one heartbeat before replaying its durable
-				// outboxes and a second after replay. Reconcile only after the
-				// second snapshot so terminal reports and output are applied first.
+				// The Worker sends one heartbeat before its initial outbox
+				// replay pass and a second after that pass. Reconcile only after
+				// the second snapshot so replayed lifecycle reports are applied first.
 				if heartbeatCount >= 2 && !reconciled {
 					if _, err := srv.workerDB.ReconcileWorkerExecutions(
 						parent, workerID, active, bootChanged, time.Now().UTC(),
