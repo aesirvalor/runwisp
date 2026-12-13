@@ -33,6 +33,7 @@ type Connection struct {
 	BootID      string
 	Concurrency int
 	RunStore    *RunStore
+	Manager     *Manager
 	writeMu     sync.Mutex
 }
 
