@@ -545,6 +545,13 @@ components:
 
     ControllerWelcome:
       type: object
+      description: |
+        heartbeatIntervalMs is the cadence for worker:heartbeat and
+        controller:ping. The controller sends controller:ping at least once
+        per interval; the worker replies with worker:pong. The worker closes
+        and reconnects if it receives no controller message within
+        heartbeatTimeoutMs. The controller independently marks the worker
+        offline if it receives no worker heartbeat within that timeout.
       properties:
         workerId: { type: string, minLength: 1, maxLength: 128 }
         sessionId: { type: string, minLength: 1, maxLength: 128 }
@@ -577,6 +584,7 @@ components:
 
     ControllerPing:
       type: object
+      description: Periodic controller liveness probe; the worker must answer with worker:pong using the same nonce.
       properties:
         nonce: { type: string, minLength: 1, maxLength: 128 }
         sentAtMs: { type: integer, format: int64, minimum: 1 }
