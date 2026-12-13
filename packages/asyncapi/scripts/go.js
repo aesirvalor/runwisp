@@ -6,13 +6,15 @@
 // pointers so absence stays detectable; enums are `type X string` so unknown
 // values decode as-is; allOf $refs embed; bare objects are json.RawMessage.
 
-const header = `// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+function header(packageName) {
+    return `// SPDX-FileCopyrightText: PoppyCake, s.r.o.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Code generated from packages/asyncapi/asyncapi.yaml; DO NOT EDIT.
 
-package protocol
+package ${packageName}
 `;
+}
 
 function pascal(name) {
     return name
@@ -28,8 +30,71 @@ function comment(text, indent = "") {
     );
 }
 
-export function generateGo(document) {
+function collectProtocolSchemas(document, channelNames, envelopeName) {
     const schemas = document.components.schemas;
+    const messages = document.components.messages;
+    const names = new Set([envelopeName]);
+
+    function visitSchema(value) {
+        if (!value || typeof value !== "object") return;
+        if (Array.isArray(value)) {
+            value.forEach(visitSchema);
+            return;
+        }
+        if (typeof value.$ref === "string") {
+            const prefix = "#/components/schemas/";
+            if (value.$ref.startsWith(prefix)) {
+                const name = value.$ref.slice(prefix.length);
+                if (!names.has(name)) {
+                    names.add(name);
+                    visitSchema(schemas[name]);
+                }
+            }
+        }
+        for (const [key, child] of Object.entries(value)) {
+            if (key !== "$ref") visitSchema(child);
+        }
+    }
+
+    for (const channelName of channelNames) {
+        const channel = document.channels[channelName];
+        const messageRefs =
+            channel.publish?.message?.oneOf ??
+            channel.subscribe?.message?.oneOf ??
+            [];
+        for (const messageRef of messageRefs) {
+            const messageName = messageRef.$ref.split("/").pop();
+            visitSchema(messages[messageName]?.payload);
+        }
+    }
+
+    return names;
+}
+
+export function generateStationGo(document) {
+    const names = collectProtocolSchemas(
+        document,
+        ["daemonToStation", "stationToDaemon"],
+        "Envelope",
+    );
+    return generateGo(document, names, "protocol");
+}
+
+export function generateWorkerGo(document) {
+    const names = collectProtocolSchemas(
+        document,
+        ["workerToController", "controllerToWorker"],
+        "WorkerEnvelope",
+    );
+    return generateGo(document, names, "workerprotocol");
+}
+
+function generateGo(document, schemaNames, packageName) {
+    const schemas = Object.fromEntries(
+        Object.entries(document.components.schemas).filter(([name]) =>
+            schemaNames.has(name),
+        ),
+    );
     const imports = new Set();
     const decls = [];
     const refName = (ref) => ref.split("/").pop();
@@ -124,5 +189,5 @@ export function generateGo(document) {
     const importBlock = imports.size
         ? `\nimport (\n${importLines.join("\n")}\n)\n`
         : "";
-    return `${header}${importBlock}\n${decls.join("\n\n")}\n`;
+    return `${header(packageName)}${importBlock}\n${decls.join("\n\n")}\n`;
 }
