@@ -1,0 +1,177 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+)
+
+const shutdownWriteTimeout = 2 * time.Second
+
+// InventoryFunc returns the worker's complete current execution inventory.
+// It must not block; the heartbeat loop calls it once per heartbeat.
+type InventoryFunc func() []workerprotocol.WorkerExecutionRef
+
+// ControllerShutdownError reports a controller-requested session shutdown.
+type ControllerShutdownError struct {
+	Code         string
+	Message      string
+	Retry        bool
+	RetryAfterMs int
+}
+
+func (e *ControllerShutdownError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("controller closed worker session (%s)", e.Code)
+	}
+	return fmt.Sprintf("controller closed worker session (%s): %s", e.Code, e.Message)
+}
+
+// Run maintains an established worker session until the context is canceled
+// or the controller closes the session. The inventory callback should return
+// a snapshot, not a delta.
+func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
+	if c == nil || c.Conn == nil {
+		return fmt.Errorf("worker connection is nil")
+	}
+	if c.Welcome.HeartbeatIntervalMs <= 0 || c.Welcome.HeartbeatTimeoutMs <= c.Welcome.HeartbeatIntervalMs {
+		return fmt.Errorf("worker connection has invalid heartbeat settings")
+	}
+	if inventory == nil {
+		inventory = func() []workerprotocol.WorkerExecutionRef { return []workerprotocol.WorkerExecutionRef{} }
+	}
+
+	readCtx, cancelRead := context.WithCancel(ctx)
+	defer cancelRead()
+	type readResult struct {
+		messageType websocket.MessageType
+		payload     []byte
+		err         error
+	}
+	reads := make(chan readResult, 1)
+	go func() {
+		for {
+			messageType, payload, err := c.Conn.Read(readCtx)
+			select {
+			case reads <- readResult{messageType: messageType, payload: payload, err: err}:
+			case <-readCtx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	ticker := time.NewTicker(time.Duration(c.Welcome.HeartbeatIntervalMs) * time.Millisecond)
+	defer ticker.Stop()
+
+	// Send an initial inventory immediately after registration.
+	if err := c.sendHeartbeat(ctx, inventory()); err != nil {
+		_ = c.Close()
+		return fmt.Errorf("send initial worker heartbeat: %w", err)
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			c.sendGoodbye()
+			_ = c.Close()
+			return ctx.Err()
+		case result := <-reads:
+			if result.err != nil {
+				if ctx.Err() != nil {
+					c.sendGoodbye()
+					_ = c.Close()
+					return ctx.Err()
+				}
+				return fmt.Errorf("read controller session message: %w", result.err)
+			}
+			if result.messageType != websocket.MessageText {
+				return fmt.Errorf("expected text controller session frame")
+			}
+			if err := c.handleControllerMessage(ctx, result.payload); err != nil {
+				_ = c.Close()
+				return err
+			}
+		case <-ticker.C:
+			if err := c.sendHeartbeat(ctx, inventory()); err != nil {
+				_ = c.Close()
+				return fmt.Errorf("send worker heartbeat: %w", err)
+			}
+		}
+	}
+}
+
+func (c *Connection) sendHeartbeat(ctx context.Context, active []workerprotocol.WorkerExecutionRef) error {
+	if active == nil {
+		active = []workerprotocol.WorkerExecutionRef{}
+	}
+	now := time.Now().UnixMilli()
+	heartbeat := workerprotocol.WorkerHeartbeat{
+		BootID:           c.BootID,
+		SentAtMs:         now,
+		ActiveCount:      len(active),
+		Capacity:         c.Concurrency,
+		ActiveExecutions: active,
+	}
+	return c.writeEnvelope(ctx, "worker:heartbeat", heartbeat)
+}
+
+func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) error {
+	var envelope workerprotocol.WorkerEnvelope
+	if err := json.Unmarshal(frame, &envelope); err != nil {
+		return fmt.Errorf("decode controller session message: %w", err)
+	}
+	if envelope.Error != nil {
+		return fmt.Errorf("controller session error (%s): %s", envelope.Error.Code, envelope.Error.Message)
+	}
+	switch envelope.Type {
+	case "controller:ping":
+		var ping workerprotocol.ControllerPing
+		if len(envelope.Data) == 0 {
+			return fmt.Errorf("controller ping is missing data")
+		}
+		if err := json.Unmarshal(envelope.Data, &ping); err != nil {
+			return fmt.Errorf("decode controller ping: %w", err)
+		}
+		if ping.Nonce == "" {
+			return fmt.Errorf("controller ping is missing nonce")
+		}
+		return c.writeEnvelope(ctx, "worker:pong", workerprotocol.WorkerPong{
+			Nonce:    ping.Nonce,
+			SentAtMs: time.Now().UnixMilli(),
+		})
+	case "controller:goodbye":
+		var goodbye workerprotocol.ControllerGoodbye
+		if len(envelope.Data) == 0 {
+			return fmt.Errorf("controller goodbye is missing data")
+		}
+		if err := json.Unmarshal(envelope.Data, &goodbye); err != nil {
+			return fmt.Errorf("decode controller goodbye: %w", err)
+		}
+		return &ControllerShutdownError{
+			Code:         goodbye.Code,
+			Message:      goodbye.Message,
+			Retry:        goodbye.Retry,
+			RetryAfterMs: goodbye.RetryAfterMs,
+		}
+	default:
+		return fmt.Errorf("unexpected controller session message %q", envelope.Type)
+	}
+}
+
+func (c *Connection) sendGoodbye() {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownWriteTimeout)
+	defer cancel()
+	_ = c.writeEnvelope(ctx, "worker:goodbye", workerprotocol.WorkerGoodbye{
+		Reason: "worker shutting down",
+	})
+}
