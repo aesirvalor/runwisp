@@ -345,8 +345,13 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 			waitErr = <-waitDone
 			finished = true
 		case <-ctx.Done():
-			status = RunStatusCancelled
-			message = "worker is shutting down or execution was cancelled"
+			if m.ctx.Err() != nil {
+				status = RunStatusInterrupted
+				message = "worker process is shutting down"
+			} else {
+				status = RunStatusCancelled
+				message = "execution was cancelled by the controller"
+			}
 			killProcessTree(command)
 			waitErr = <-waitDone
 			finished = true
