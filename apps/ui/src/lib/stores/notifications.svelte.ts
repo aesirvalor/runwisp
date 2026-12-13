@@ -8,6 +8,7 @@ import { createLogger } from "@runwisp/common";
 import { authFetch } from "$lib/utils/auth-required";
 import { safeParseJSON } from "$lib/utils/parse";
 import { connectionStore, trackStreamHealth } from "./connection.svelte";
+import { toast } from "@runwisp/ui";
 
 const notificationSchema = z.object({
     id: z.string(),
@@ -219,6 +220,23 @@ class NotificationStore {
             this.#unread = parsed.data.unreadCount;
         };
         this.#unsubscribes.push(
+            this.#events.subscribe("worker.connection_rejected", (data: string) => {
+                const parsed = safeParseJSON(
+                    data,
+                    z.object({
+                        workerId: z.string().min(1).max(128),
+                        reason: z.enum(["unregistered_worker", "identity_mismatch"]),
+                    }),
+                );
+                if (!parsed.success) {
+                    this.#logger.warn("Invalid rejected Worker connection event", parsed.error);
+                    return;
+                }
+                const detail = parsed.data.reason === "unregistered_worker"
+                    ? "is not registered"
+                    : "does not match its credential";
+                toast.warning(`Worker connection rejected: ${parsed.data.workerId} ${detail}.`, { duration: 10000 });
+            }),
             this.#events.subscribe("notification.created", onNotification("notification.created")),
             this.#events.subscribe("notification.updated", onNotification("notification.updated")),
             this.#events.subscribe("notification.unreadCountChanged", (data: string) => {
