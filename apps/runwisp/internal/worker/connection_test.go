@@ -84,6 +84,7 @@ func TestConnectAuthenticatesAndCompletesWelcomeHandshake(t *testing.T) {
 	}
 	cfg := Config{
 		ControllerURL: serverURL,
+		WorkerID:      "worker-123",
 		Credential:    "test-worker-token",
 		Version:       "1.2.3",
 		Concurrency:   4,
@@ -106,6 +107,7 @@ func TestConnectAuthenticatesAndCompletesWelcomeHandshake(t *testing.T) {
 		if len(hello.BootID) != 32 {
 			t.Errorf("boot ID length = %d, want 32 hex characters", len(hello.BootID))
 		}
+		if hello.WorkerID != "worker-123" { t.Errorf("worker ID = %q", hello.WorkerID) }
 		if hello.Version != "1.2.3" || hello.Concurrency != 4 {
 			t.Errorf("unexpected hello metadata: %+v", hello)
 		}
@@ -133,6 +135,7 @@ func TestConnectRejectsServerWithoutWorkerSubprotocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = connect(context.Background(), Config{
+		WorkerID: "worker-123",
 		ControllerURL: serverURL,
 		Credential:    "test-worker-token",
 		Version:       "1.0.0",
