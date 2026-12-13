@@ -56,11 +56,15 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 
 	// The reader must outlive ctx cancellation so graceful shutdown can write goodbye.
 	reads := make(chan sessionReadResult, 1)
+	readerStop := make(chan struct{})
+	defer close(readerStop)
 	go func() {
 		for {
 			messageType, payload, err := c.Conn.Read(context.Background())
 			select {
 			case reads <- sessionReadResult{messageType: messageType, payload: payload, err: err}:
+			case <-readerStop:
+				return
 			}
 			if err != nil {
 				return
@@ -68,8 +72,25 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		}
 	}()
 
-	ticker := time.NewTicker(time.Duration(c.Welcome.HeartbeatIntervalMs) * time.Millisecond)
+	heartbeatInterval := time.Duration(c.Welcome.HeartbeatIntervalMs) * time.Millisecond
+	controllerTimeout := time.Duration(c.Welcome.HeartbeatTimeoutMs) * time.Millisecond
+	ticker := time.NewTicker(heartbeatInterval)
 	defer ticker.Stop()
+
+	// The Controller must send controller:ping frames often enough to stay
+	// within heartbeatTimeoutMs. Any valid inbound session frame proves that
+	// the Controller is still responsive and resets this watchdog.
+	controllerWatchdog := time.NewTimer(controllerTimeout)
+	defer controllerWatchdog.Stop()
+	resetControllerWatchdog := func() {
+		if !controllerWatchdog.Stop() {
+			select {
+			case <-controllerWatchdog.C:
+			default:
+			}
+		}
+		controllerWatchdog.Reset(controllerTimeout)
+	}
 
 	// Send an initial inventory immediately after registration.
 	if err := c.sendHeartbeat(ctx, inventory()); err != nil {
@@ -99,6 +120,10 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 				_ = c.Close()
 				return err
 			}
+			resetControllerWatchdog()
+		case <-controllerWatchdog.C:
+			_ = c.Close()
+			return fmt.Errorf("controller heartbeat timeout: no controller messages received within %s", controllerTimeout)
 		case <-ticker.C:
 			if err := c.sendHeartbeat(ctx, inventory()); err != nil {
 				_ = c.Close()
