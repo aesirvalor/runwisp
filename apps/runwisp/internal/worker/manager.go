@@ -267,16 +267,6 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 	defer m.outputLocks.Delete(dispatch.RunID)
 
 
-	startedAt := time.Now()
-	if err := m.store.MarkRunStarted(context.Background(), dispatch.RunID, startedAt); err != nil {
-		killProcessTree(command)
-		_ = command.Wait()
-		return
-	}
-	_ = m.writeEnvelope(context.Background(), "execution:started", workerprotocol.WorkerExecutionStarted{
-		RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: startedAt.UnixMilli(),
-	})
-
 	outputErrors := make(chan error, 2)
 	var readers sync.WaitGroup
 	readers.Add(2)
@@ -288,6 +278,19 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 		defer readers.Done()
 		outputErrors <- persistOutput(m, m.store, dispatch.RunID, "stderr", stderrReader)
 	}()
+
+	startedAt := time.Now()
+	if err := m.store.MarkRunStarted(context.Background(), dispatch.RunID, startedAt); err != nil {
+		killProcessTree(command)
+		_ = command.Wait()
+		readers.Wait()
+		for i := 0; i < 2; i++ { <-outputErrors }
+		m.finishRun(dispatch, RunStatusFailed, fmt.Sprintf("persist execution start: %v", err), nil)
+		return
+	}
+	_ = m.writeEnvelope(context.Background(), "execution:started", workerprotocol.WorkerExecutionStarted{
+		RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: startedAt.UnixMilli(),
+	})
 
 	var taskTimeout time.Duration
 	if dispatch.TimeoutMs > 0 {
