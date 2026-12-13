@@ -15,6 +15,24 @@ tasks:
       - 'src/generated'
       - '/apps/runwisp/internal/generated/protocol'
 
+  generate-station-go:
+    description: 'Generate only the Station Go protocol package.'
+    command: 'node scripts/generate.js --station-go'
+    inputs:
+      - 'asyncapi.yaml'
+      - 'scripts/**/*'
+    outputs:
+      - '/apps/runwisp/internal/generated/protocol'
+
+  generate-worker-go:
+    description: 'Generate only the Worker Go protocol package.'
+    command: 'node scripts/generate.js --worker-go'
+    inputs:
+      - 'asyncapi.yaml'
+      - 'scripts/**/*'
+    outputs:
+      - '/apps/runwisp/internal/generated/workerprotocol'
+
   check-types:
     command: 'tsc --noEmit'
     deps:
