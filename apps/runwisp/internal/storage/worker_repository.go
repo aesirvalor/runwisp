@@ -134,7 +134,7 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, s
 		return err
 	}
 	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=?`,
-		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, now.UTC(), now.UTC(), workerID)
+		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, now.UTC(), now.UTC(), now.UTC(), workerID)
 	if err != nil {
 		return err
 	}
