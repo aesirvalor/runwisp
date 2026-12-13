@@ -120,6 +120,16 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 		t.Fatalf("second response = %q, want started", message.Type)
 	}
 
+	// A duplicate of the active run is idempotent and does not consume a
+	// second slot, even while the worker is otherwise at capacity.
+	duplicatePayload, _ := json.Marshal(first)
+	if err := conn.handleExecutionDispatch(context.Background(), duplicatePayload); err != nil {
+		t.Fatalf("duplicate active dispatch: %v", err)
+	}
+	if message := nextManagerMessage(t, messages); message.Type != "execution:started" {
+		t.Fatalf("duplicate response = %q, want existing started state", message.Type)
+	}
+
 	second := workerprotocol.WorkerExecutionDispatch{
 		RunID: "manager-run-rejected", TaskID: "task-2", TaskName: "Queued run", Script: "true",
 	}
