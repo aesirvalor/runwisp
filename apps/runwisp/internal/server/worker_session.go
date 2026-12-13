@@ -6,7 +6,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -278,6 +277,9 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					}
 				}
 				reason = goodbye.Reason
+				if len(reason) > 1024 {
+					reason = "worker_goodbye"
+				}
 				if reason == "" {
 					reason = "worker_goodbye"
 				}
@@ -313,5 +315,3 @@ func validWorkerHeartbeat(heartbeat workerprotocol.WorkerHeartbeat, bootID strin
 	}
 	return true
 }
-
-var _ = errors.Is
