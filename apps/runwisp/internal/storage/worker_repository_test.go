@@ -59,7 +59,8 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	require.Equal(t, executions, worker.ActiveExecutions)
 	require.Equal(t, []string{"shell"}, worker.Capabilities)
 
-	// A reconnect supersedes the previous session and changes boot identity.
+	// A reconnect is allowed only after the previous session is offline.
+	require.NoError(t, db.DisconnectWorker(ctx, "worker-1", "session-1", "worker_restart", now.Add(1500*time.Millisecond)))
 	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "credential-1", "session-2", "boot-2", "1.2.3", "linux", "amd64", "build-host", 2, nil, now.Add(2*time.Second)))
 	worker, err = db.GetWorker(ctx, "worker-1")
 	require.NoError(t, err)
