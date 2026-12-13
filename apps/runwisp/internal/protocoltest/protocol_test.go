@@ -119,8 +119,8 @@ func TestWorkerExecutionProtocolRoundTrips(t *testing.T) {
 		TaskID: "task-db-backup",
 		TaskName: "Database Backup",
 		Script: "pg_dump app > backup.sql",
-		WorkingDirectory: &workingDirectory,
-		TimeoutMs: &timeout,
+		WorkingDirectory: workingDirectory,
+		TimeoutMs: timeout,
 	}
 	roundTripJSON(t, dispatch)
 
@@ -162,7 +162,7 @@ func TestWorkerExecutionProtocolRoundTrips(t *testing.T) {
 
 	cancel := workerprotocol.WorkerExecutionCancel{
 		RunID: dispatch.RunID,
-		Reason: &errorMessage,
+		Reason: errorMessage,
 	}
 	roundTripJSON(t, cancel)
 
@@ -171,7 +171,7 @@ func TestWorkerExecutionProtocolRoundTrips(t *testing.T) {
 		TaskID: dispatch.TaskID,
 		FinishedAtMs: 1_765_000_030_000,
 		Status: workerprotocol.StatusSucceeded,
-		ExitCode: &exitCode,
+		ExitCode: exitCode,
 		LastOutputSequence: 0,
 	}
 	roundTripJSON(t, completed)
