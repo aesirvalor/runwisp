@@ -31,7 +31,7 @@ func TestWorkerManagementCredentialLifecycle(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
 	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
 
-	req := httptest.NewRequest(http.MethodPost, "/api/workers", strings.NewReader(`{"name":"build-host"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/workers", strings.NewReader(`{"id":"worker-postgresbackup-cluster1","name":"build-host"}`))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	addAuth(req, s)
@@ -41,7 +41,7 @@ func TestWorkerManagementCredentialLifecycle(t *testing.T) {
 	require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	var created WorkerCredentialBody
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
-	require.NotEmpty(t, created.WorkerID)
+	require.Equal(t, "worker-postgresbackup-cluster1", created.WorkerID)
 	require.NotEmpty(t, created.CredentialID)
 	require.True(t, strings.HasPrefix(created.Token, "rwk_"))
 
@@ -88,7 +88,7 @@ func TestWorkerManagementDisabledWithoutOperatorAuth(t *testing.T) {
 		opts.WorkerDB = workerDB
 		opts.NoAuth = true
 	})
-	req := httptest.NewRequest(http.MethodPost, "/api/workers", strings.NewReader(`{"name":"build-host"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/workers", strings.NewReader(`{"id":"worker-postgresbackup-cluster1","name":"build-host"}`))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.router.ServeHTTP(w, req)
