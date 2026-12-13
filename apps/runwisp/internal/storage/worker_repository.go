@@ -91,6 +91,9 @@ func (db *SQLiteDatabase) AuthenticateWorkerCredential(ctx context.Context, toke
 	if revoked.Valid {
 		return WorkerCredentialRecord{}, ErrWorkerCredentialInvalid
 	}
+	if _, err := db.db.ExecContext(ctx, `UPDATE worker_credentials SET last_used_at=? WHERE credential_id=? AND revoked_at IS NULL`, time.Now().UTC(), rec.ID); err != nil {
+		return WorkerCredentialRecord{}, err
+	}
 	return rec, nil
 }
 
@@ -124,6 +127,13 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, s
 		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, now.UTC(), now.UTC(), concurrency, now.UTC(), workerID)
 	if err != nil {
 		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrWorkerNotFound
 	}
 	return nil
 }
