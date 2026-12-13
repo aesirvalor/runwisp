@@ -5,15 +5,25 @@
 
 package worker
 
-import "os/exec"
+import (
+	"context"
+	"os/exec"
+	"strconv"
+	"time"
+)
 
-// Windows currently terminates the launched shell process. A future Windows
-// Job Object implementation can provide the same descendant-process guarantee
-// as Unix process groups.
 func configureProcess(command *exec.Cmd) {}
 
+// taskkill /T terminates descendants as well as the shell process. Fall back
+// to Process.Kill if taskkill is unavailable or fails.
 func killProcessTree(command *exec.Cmd) {
-	if command != nil && command.Process != nil {
+	if command == nil || command.Process == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	pid := strconv.Itoa(command.Process.Pid)
+	if err := exec.CommandContext(ctx, "taskkill", "/PID", pid, "/T", "/F").Run(); err != nil {
 		_ = command.Process.Kill()
 	}
 }
