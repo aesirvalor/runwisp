@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	runStoreSchemaVersion = 1
+	runStoreSchemaVersion = 2
 	maxOutputChunkBytes   = 64 * 1024
 )
 
@@ -57,6 +57,7 @@ type RunRecord struct {
 	Error               string
 	LastOutputSequence  int64
 	LastAckedSequence   int64
+	CompletionAckedAt   *time.Time
 }
 
 // OutputChunk is a retained stdout/stderr message awaiting Controller ack.
@@ -119,55 +120,41 @@ func OpenRunStore(path string) (*RunStore, error) {
 
 func migrateRunStore(db *sql.DB) error {
 	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	if version > runStoreSchemaVersion {
-		return fmt.Errorf("worker state schema version %d is newer than this binary supports (max %d)", version, runStoreSchemaVersion)
-	}
-	if version == runStoreSchemaVersion {
-		return nil
-	}
-
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil { return err }
+	if version > runStoreSchemaVersion { return fmt.Errorf("worker state schema version %d is newer than this binary supports (max %d)", version, runStoreSchemaVersion) }
+	if version == runStoreSchemaVersion { return nil }
 	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.Exec(`
-		CREATE TABLE worker_runs (
-			run_id TEXT PRIMARY KEY,
-			task_id TEXT NOT NULL,
-			task_name TEXT NOT NULL,
-			boot_id TEXT NOT NULL,
-			status TEXT NOT NULL CHECK (status IN (
-				'accepted', 'running', 'succeeded', 'failed',
-				'cancelled', 'timed_out', 'interrupted'
-			)),
-			accepted_at_ms INTEGER NOT NULL,
-			started_at_ms INTEGER,
-			finished_at_ms INTEGER,
-			exit_code INTEGER,
-			error TEXT NOT NULL DEFAULT '',
-			last_output_sequence INTEGER NOT NULL DEFAULT -1 CHECK (last_output_sequence >= -1),
-			last_acked_sequence INTEGER NOT NULL DEFAULT -1 CHECK (last_acked_sequence >= -1)
-		);
-		CREATE INDEX worker_runs_status_idx ON worker_runs(status);
-		CREATE TABLE worker_output (
-			run_id TEXT NOT NULL REFERENCES worker_runs(run_id) ON DELETE CASCADE,
-			sequence INTEGER NOT NULL CHECK (sequence >= 0),
-			stream TEXT NOT NULL CHECK (stream IN ('stdout', 'stderr')),
-			data BLOB NOT NULL,
-			PRIMARY KEY (run_id, sequence)
-		);
-		PRAGMA user_version = 1;
-	`)
-	if err != nil {
-		return err
+	switch version {
+	case 0:
+		_, err = tx.Exec(`
+			CREATE TABLE worker_runs (
+				run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, task_name TEXT NOT NULL, boot_id TEXT NOT NULL,
+				status TEXT NOT NULL CHECK (status IN ('accepted','running','succeeded','failed','cancelled','timed_out','interrupted')),
+				accepted_at_ms INTEGER NOT NULL, started_at_ms INTEGER, finished_at_ms INTEGER, exit_code INTEGER,
+				error TEXT NOT NULL DEFAULT '',
+				last_output_sequence INTEGER NOT NULL DEFAULT -1 CHECK (last_output_sequence >= -1),
+				last_acked_sequence INTEGER NOT NULL DEFAULT -1 CHECK (last_acked_sequence >= -1),
+				completion_acked_at_ms INTEGER
+			);
+			CREATE INDEX worker_runs_status_idx ON worker_runs(status);
+			CREATE TABLE worker_output (
+				run_id TEXT NOT NULL REFERENCES worker_runs(run_id) ON DELETE CASCADE,
+				sequence INTEGER NOT NULL CHECK (sequence >= 0),
+				stream TEXT NOT NULL CHECK (stream IN ('stdout','stderr')), data BLOB NOT NULL,
+				PRIMARY KEY (run_id, sequence)
+			);
+			PRAGMA user_version = 2;
+		`)
+	case 1:
+		_, err = tx.Exec(`ALTER TABLE worker_runs ADD COLUMN completion_acked_at_ms INTEGER; PRAGMA user_version = 2;`)
+	default:
+		return fmt.Errorf("unsupported worker state schema version %d", version)
 	}
+	if err != nil { return err }
 	return tx.Commit()
 }
-
 // AcceptRun durably records a dispatch before the Worker sends
 // execution:accepted. A duplicate RunID is idempotent and never creates a
 // second execution. The returned bool is true only for a newly inserted run.
@@ -376,21 +363,54 @@ func (s *RunStore) AcknowledgeOutput(ctx context.Context, runID string, throughS
 	return tx.Commit()
 }
 
+// AcknowledgeCompletion records that the Controller durably stored this terminal result.
+// Repeated acknowledgements are idempotent.
+func (s *RunStore) AcknowledgeCompletion(ctx context.Context, runID, taskID string) error {
+	if runID == "" || taskID == "" { return fmt.Errorf("run ID and task ID are required") }
+	result, err := s.db.ExecContext(ctx, `UPDATE worker_runs SET completion_acked_at_ms=COALESCE(completion_acked_at_ms, ?)
+		WHERE run_id=? AND task_id=? AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')`,
+		time.Now().UTC().UnixMilli(), runID, taskID)
+	if err != nil { return err }
+	n, err := result.RowsAffected()
+	if err != nil { return err }
+	if n == 1 { return nil }
+	record, err := s.GetRun(ctx, runID)
+	if err != nil { return err }
+	if record.TaskID != taskID { return ErrRunIDConflict }
+	if !isTerminalRunStatus(record.Status) { return ErrRunNotActive }
+	return nil
+}
+
+// ListPendingCompletions returns terminal results not yet acknowledged by the Controller.
+func (s *RunStore) ListPendingCompletions(ctx context.Context) ([]RunRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id FROM worker_runs
+		WHERE status IN ('succeeded','failed','cancelled','timed_out','interrupted')
+		AND finished_at_ms IS NOT NULL AND completion_acked_at_ms IS NULL
+		ORDER BY finished_at_ms, run_id`)
+	if err != nil { return nil, err }
+	var ids []string
+	for rows.Next() { var id string; if err := rows.Scan(&id); err != nil { rows.Close(); return nil, err }; ids = append(ids, id) }
+	if err := rows.Err(); err != nil { rows.Close(); return nil, err }
+	if err := rows.Close(); err != nil { return nil, err }
+	records := make([]RunRecord, 0, len(ids))
+	for _, id := range ids { record, err := s.GetRun(ctx, id); if err != nil { return nil, err }; records = append(records, *record) }
+	return records, nil
+}
 // GetRun returns one durable Worker run by its stable RunID.
 func (s *RunStore) GetRun(ctx context.Context, runID string) (*RunRecord, error) {
 	var record RunRecord
 	var acceptedAt int64
-	var startedAt, finishedAt sql.NullInt64
+	var startedAt, finishedAt, completionAckedAt sql.NullInt64
 	var exitCode sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT run_id, task_id, task_name, boot_id, status, accepted_at_ms,
 		       started_at_ms, finished_at_ms, exit_code, error,
-		       last_output_sequence, last_acked_sequence
+		       last_output_sequence, last_acked_sequence, completion_acked_at_ms
 		FROM worker_runs WHERE run_id=?
 	`, runID).Scan(
 		&record.RunID, &record.TaskID, &record.TaskName, &record.BootID,
 		&record.Status, &acceptedAt, &startedAt, &finishedAt, &exitCode,
-		&record.Error, &record.LastOutputSequence, &record.LastAckedSequence,
+		&record.Error, &record.LastOutputSequence, &record.LastAckedSequence, &completionAckedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrRunNotFound
@@ -410,6 +430,10 @@ func (s *RunStore) GetRun(ctx context.Context, runID string) (*RunRecord, error)
 	if exitCode.Valid {
 		value := int(exitCode.Int64)
 		record.ExitCode = &value
+	}
+	if completionAckedAt.Valid {
+		value := time.UnixMilli(completionAckedAt.Int64).UTC()
+		record.CompletionAckedAt = &value
 	}
 	return &record, nil
 }
