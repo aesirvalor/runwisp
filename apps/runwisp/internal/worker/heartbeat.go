@@ -217,6 +217,15 @@ func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) 
 			return c.Manager.ReplayPendingOutput(ctx, c)
 		}
 		return nil
+	case "execution:completed:ack":
+		var ack workerprotocol.WorkerExecutionCompletedAck
+		if err := json.Unmarshal(envelope.Data, &ack); err != nil || ack.RunID == "" || ack.TaskID == "" {
+			return fmt.Errorf("decode execution completion acknowledgement: invalid payload")
+		}
+		if c.RunStore == nil {
+			return fmt.Errorf("worker run store is not configured")
+		}
+		return c.RunStore.AcknowledgeCompletion(ctx, ack.RunID, ack.TaskID)
 	case "controller:goodbye":
 		var goodbye workerprotocol.ControllerGoodbye
 		if len(envelope.Data) == 0 {
