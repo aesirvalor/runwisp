@@ -85,6 +85,31 @@ func (m *Manager) InventorySnapshot() []workerprotocol.WorkerExecutionRef {
 	return refs
 }
 
+// ReplayPendingOutput resends durable output after a new Controller session
+// is established. Sequence numbers let the Controller deduplicate any chunks
+// that were sent before the previous connection dropped.
+func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) error {
+	runIDs, err := m.store.ListRunsWithPendingOutput(ctx)
+	if err != nil {
+		return err
+	}
+	for _, runID := range runIDs {
+		chunks, err := m.store.ListPendingOutput(ctx, runID, 256)
+		if err != nil {
+			return err
+		}
+		for _, chunk := range chunks {
+			if err := conn.writeEnvelope(ctx, "execution:output", workerprotocol.WorkerExecutionOutput{
+				RunID: chunk.RunID, Sequence: chunk.Sequence,
+				Stream: workerprotocol.Stream(chunk.Stream), Data: string(chunk.Data),
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (m *Manager) Cancel(runID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
