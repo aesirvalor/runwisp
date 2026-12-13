@@ -1,0 +1,80 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package worker
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestLoadConfigDisabledWithoutCredential(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "")
+	cfg, err := LoadConfig("1.2.3")
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Credential)
+	assert.Nil(t, cfg.ControllerURL)
+}
+
+func TestLoadConfigRequiresControllerURL(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "")
+	_, err := LoadConfig("1.2.3")
+	require.ErrorContains(t, err, "RUNWISP_CONTROLLER_URL is required")
+}
+
+func TestLoadConfigHTTPS(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example/base?discard=yes#fragment")
+	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "4")
+	cfg, err := LoadConfig("1.2.3")
+	require.NoError(t, err)
+	assert.Equal(t, "worker-secret", cfg.Credential)
+	assert.Equal(t, 4, cfg.Concurrency)
+	assert.Equal(t, "wss://controller.example/api/v1/worker/ws", cfg.WebSocketURL())
+}
+
+func TestLoadConfigRejectsInsecureHTTPByDefault(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "http://localhost:9477")
+	t.Setenv("RUNWISP_WORKER_ALLOW_INSECURE", "")
+	_, err := LoadConfig("1.2.3")
+	require.ErrorContains(t, err, "insecure")
+}
+
+func TestLoadConfigAllowsHTTPOnlyWhenExplicitlyEnabled(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "http://localhost:9477")
+	t.Setenv("RUNWISP_WORKER_ALLOW_INSECURE", "true")
+	cfg, err := LoadConfig("1.2.3")
+	require.NoError(t, err)
+	assert.Equal(t, "ws://localhost:9477/api/v1/worker/ws", cfg.WebSocketURL())
+}
+
+func TestLoadConfigRejectsURLCredentials(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "https://user:password@controller.example")
+	_, err := LoadConfig("1.2.3")
+	require.ErrorContains(t, err, "credentials must not be embedded")
+}
+
+func TestLoadConfigConcurrencyValidation(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
+	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "0")
+	_, err := LoadConfig("1.2.3")
+	require.ErrorContains(t, err, "between 1 and 1024")
+}
+
+func TestLoadConfigDefaults(t *testing.T) {
+	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
+	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "")
+	cfg, err := LoadConfig("")
+	require.NoError(t, err)
+	assert.Equal(t, defaultWorkerConcurrency, cfg.Concurrency)
+	assert.Equal(t, "0.0.0", cfg.Version)
+}
