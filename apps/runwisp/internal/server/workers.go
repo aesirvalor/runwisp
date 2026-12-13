@@ -21,12 +21,13 @@ import (
 
 type WorkerCreateInput struct {
 	Body struct {
+		ID   string `json:"id" minLength:"1" maxLength:"128" pattern:"^[A-Za-z0-9][A-Za-z0-9._-]*$"`
 		Name string `json:"name" minLength:"1" maxLength:"255"`
 	}
 }
 
 type WorkerIDInput struct {
-	WorkerID string `path:"workerId" minLength:"26" maxLength:"26" pattern:"^[0-9A-HJKMNP-TV-Z]{26}$"`
+	WorkerID string `path:"workerId" minLength:"1" maxLength:"128" pattern:"^[A-Za-z0-9][A-Za-z0-9._-]*$"`
 }
 
 type WorkerCredentialIDInput struct {
@@ -111,6 +112,10 @@ func (srv *Server) humaCreateWorker(ctx context.Context, input *WorkerCreateInpu
 	if err := srv.workerManagementAllowed(ctx); err != nil {
 		return nil, err
 	}
+	workerID := strings.TrimSpace(input.Body.ID)
+	if workerID == "" {
+		return nil, huma.Error400BadRequest("worker id is required")
+	}
 	name := strings.TrimSpace(input.Body.Name)
 	if name == "" {
 		return nil, huma.Error400BadRequest("worker name is required")
@@ -119,7 +124,7 @@ func (srv *Server) humaCreateWorker(ctx context.Context, input *WorkerCreateInpu
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to generate worker credential", err)
 	}
-	workerID, credentialID := ulid.Make().String(), ulid.Make().String()
+	credentialID := ulid.Make().String()
 	if err := srv.workerDB.CreateWorker(ctx, workerID, credentialID, name, hash, time.Now().UTC()); err != nil {
 		return nil, huma.Error500InternalServerError("Failed to create worker", err)
 	}
@@ -184,7 +189,7 @@ func (srv *Server) humaRevokeWorkerCredential(ctx context.Context, input *Worker
 func (srv *Server) registerWorkerManagementRoutes(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "createWorker", Method: http.MethodPost, Path: "/api/workers",
-		Summary: "Register a worker and issue its first credential", Tags: []string{"Workers"},
+		Summary: "Register a named worker profile and issue its first credential", Tags: []string{"Workers"},
 		DefaultStatus: http.StatusCreated,
 	}, srv.humaCreateWorker)
 	huma.Register(api, huma.Operation{
