@@ -443,28 +443,107 @@ func valueOrZero(value *int) int {
 }
 
 func persistOutput(manager *Manager, store *RunStore, runID, stream string, source io.Reader) error {
+	type readResult struct {
+		data []byte
+		err  error
+	}
+
+	results := make(chan readResult, 1)
+	done := make(chan struct{})
+	defer close(done)
+
+	// Keep pipe reads independent from the flush timer so a quiet stream can
+	// still flush buffered bytes while its reader is blocked waiting for data.
+	go func() {
+		buffer := make([]byte, 32*1024)
+		for {
+			n, err := source.Read(buffer)
+			result := readResult{err: err}
+			if n > 0 {
+				result.data = append([]byte(nil), buffer[:n]...)
+			}
+			select {
+			case results <- result:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
 	lockValue, _ := manager.outputLocks.LoadOrStore(runID, &sync.Mutex{})
 	outputMu := lockValue.(*sync.Mutex)
-	buffer := make([]byte, 32*1024)
+	pending := make([]byte, 0, outputFlushThreshold)
+	var timer *time.Timer
+	var timerC <-chan time.Time
+
+	stopTimer := func() {
+		if timer == nil {
+			return
+		}
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timerC = nil
+	}
+
+	flush := func() error {
+		if len(pending) == 0 {
+			stopTimer()
+			return nil
+		}
+
+		outputMu.Lock()
+		sequence, err := store.AppendOutput(context.Background(), runID, stream, pending)
+		if err == nil {
+			manager.sendEnvelope("execution:output", workerprotocol.WorkerExecutionOutput{
+				RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(pending),
+			})
+		}
+		outputMu.Unlock()
+		if err != nil {
+			return err
+		}
+
+		pending = pending[:0]
+		stopTimer()
+		return nil
+	}
+
 	for {
-		n, readErr := source.Read(buffer)
-		if n > 0 {
-			outputMu.Lock()
-			sequence, err := store.AppendOutput(context.Background(), runID, stream, buffer[:n])
-			if err != nil {
-				outputMu.Unlock()
+		select {
+		case result := <-results:
+			if len(result.data) > 0 {
+				if len(pending) == 0 {
+					timer = time.NewTimer(outputFlushInterval)
+					timerC = timer.C
+				}
+				pending = append(pending, result.data...)
+				if len(pending) >= outputFlushThreshold {
+					if err := flush(); err != nil {
+						return err
+					}
+				}
+			}
+			if result.err != nil {
+				if err := flush(); err != nil {
+					return err
+				}
+				if errors.Is(result.err, io.EOF) {
+					return nil
+				}
+				return result.err
+			}
+		case <-timerC:
+			timerC = nil
+			if err := flush(); err != nil {
 				return err
 			}
-			manager.sendEnvelope("execution:output", workerprotocol.WorkerExecutionOutput{
-				RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(buffer[:n]),
-			})
-			outputMu.Unlock()
-		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				return nil
-			}
-			return readErr
 		}
 	}
 }
