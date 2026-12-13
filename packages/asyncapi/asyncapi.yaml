@@ -346,6 +346,7 @@ channels:
           - $ref: "#/components/messages/controllerExecutionDispatch"
           - $ref: "#/components/messages/controllerExecutionCancel"
           - $ref: "#/components/messages/controllerExecutionOutputAck"
+          - $ref: "#/components/messages/controllerExecutionCompletedAck"
 
 components:
   messages:
@@ -390,6 +391,10 @@ components:
       name: execution:output:ack
       summary: Controller -> worker. Acknowledge output durably stored by the controller.
       payload: { $ref: "#/components/schemas/WorkerExecutionOutputAck" }
+    controllerExecutionCompletedAck:
+      name: execution:completed:ack
+      summary: Controller -> worker. Acknowledge a terminal result durably stored by the controller.
+      payload: { $ref: "#/components/schemas/WorkerExecutionCompletedAck" }
     workerExecutionAccepted:
       name: execution:accepted
       summary: Worker -> controller. Confirms the run was durably recorded.
@@ -712,6 +717,14 @@ components:
         runId: { type: string, minLength: 1, maxLength: 128 }
         sequence: { type: integer, format: int64, minimum: 0 }
       required: [runId, sequence]
+
+    WorkerExecutionCompletedAck:
+      type: object
+      description: Acknowledge a terminal result after the controller has durably stored it.
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        taskId: { type: string, minLength: 1, maxLength: 128 }
+      required: [runId, taskId]
 
     WorkerExecutionCancel:
       type: object
