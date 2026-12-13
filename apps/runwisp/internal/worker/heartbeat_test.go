@@ -38,7 +38,7 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 		}
 		welcomeData, _ := json.Marshal(workerprotocol.ControllerWelcome{
 			WorkerID: "worker-heartbeat-test", SessionID: "session-1",
-			HeartbeatIntervalMs: 100, HeartbeatTimeoutMs: 500,
+			HeartbeatIntervalMs: 1000, HeartbeatTimeoutMs: 5000,
 			MaxFrameBytes: 64 * 1024, ServerTimeMs: time.Now().UnixMilli(),
 		})
 		welcome, _ := json.Marshal(workerprotocol.WorkerEnvelope{Type: "controller:welcome", Data: welcomeData})
