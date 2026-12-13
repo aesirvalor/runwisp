@@ -146,7 +146,7 @@ type WorkerExecutionOutputAck struct {
 	Sequence int64  `json:"sequence"`
 }
 
-// Acknowledgement after the controller durably stores a terminal result.
+// Acknowledge a terminal result after the controller has durably stored it.
 type WorkerExecutionCompletedAck struct {
 	RunID  string `json:"runId"`
 	TaskID string `json:"taskId"`
