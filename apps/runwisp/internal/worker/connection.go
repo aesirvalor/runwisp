@@ -134,7 +134,12 @@ func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connect
 		if err := json.Unmarshal(envelope.Data, &goodbye); err != nil {
 			return closeOnError(fmt.Errorf("decode controller goodbye: %w", err))
 		}
-		return closeOnError(fmt.Errorf("controller refused worker connection (%s): %s", goodbye.Code, goodbye.Message))
+		return closeOnError(&ControllerShutdownError{
+			Code:         goodbye.Code,
+			Message:      goodbye.Message,
+			Retry:        goodbye.Retry,
+			RetryAfterMs: goodbye.RetryAfterMs,
+		})
 	default:
 		return closeOnError(fmt.Errorf("unexpected controller handshake message %q", envelope.Type))
 	}
