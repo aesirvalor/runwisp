@@ -450,6 +450,31 @@ func (s *RunStore) ListActiveRuns(ctx context.Context) ([]RunRecord, error) {
 	return records, nil
 }
 
+// ListRunsWithPendingOutput returns run IDs that still have unacknowledged
+// output, allowing a reconnecting session to replay the durable outbox.
+func (s *RunStore) ListRunsWithPendingOutput(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT o.run_id
+		FROM worker_output o
+		JOIN worker_runs r ON r.run_id=o.run_id
+		WHERE o.sequence > r.last_acked_sequence
+		ORDER BY o.run_id
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // RecoverAfterRestart marks every accepted/running run from the previous
 // Worker process as interrupted. It never returns a run to an executable
 // state. The records and unacknowledged output remain available for reporting.
