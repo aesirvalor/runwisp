@@ -11,6 +11,7 @@ CREATE TABLE worker_executions (
         'dispatched', 'accepted', 'running', 'completing',
         'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted'
     )),
+    dispatched_at_ms INTEGER NOT NULL,
     accepted_at_ms INTEGER,
     started_at_ms INTEGER,
     finished_at_ms INTEGER,
@@ -23,9 +24,9 @@ CREATE TABLE worker_executions (
 );
 
 CREATE INDEX worker_executions_worker_created_idx
-    ON worker_executions(worker_id, accepted_at_ms DESC);
+    ON worker_executions(worker_id, dispatched_at_ms DESC);
 CREATE INDEX worker_executions_task_created_idx
-    ON worker_executions(task_id, accepted_at_ms DESC);
+    ON worker_executions(task_id, dispatched_at_ms DESC);
 
 CREATE TABLE worker_execution_output (
     run_id TEXT NOT NULL REFERENCES worker_executions(run_id) ON DELETE CASCADE,
