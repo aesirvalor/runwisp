@@ -326,3 +326,92 @@ func TestManagerReplaysDurableCompletionAfterWorkerRestart(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(pending) != 0 { t.Fatalf("pending completions after ACK = %d, want 0", len(pending)) }
 }
+
+
+func TestManagerFlushesSmallOutputOnInterval(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-batched", TaskID: "task-1", TaskName: "Batched output",
+		Script: "printf 'buffered-output'; sleep 3",
+	}
+	payload, _ := json.Marshal(dispatch)
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	for _, want := range []string{"execution:accepted", "execution:started"} {
+		if message := nextManagerMessage(t, messages); message.Type != want {
+			t.Fatalf("message = %q, want %q", message.Type, want)
+		}
+	}
+
+	select {
+	case message := <-messages:
+		if message.Type == "execution:output" {
+			t.Fatal("small output was sent before the batching interval elapsed")
+		}
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	message := nextManagerMessage(t, messages)
+	if message.Type != "execution:output" {
+		t.Fatalf("message = %q, want execution:output", message.Type)
+	}
+	var output workerprotocol.WorkerExecutionOutput
+	if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+	if output.Data != "buffered-output" || output.Sequence != 0 {
+		t.Fatalf("unexpected batched output: %+v", output)
+	}
+
+	if !manager.Cancel(dispatch.RunID) { t.Fatal("execution was not cancellable") }
+	for {
+		message = nextManagerMessage(t, messages)
+		if message.Type == "execution:completed" { break }
+	}
+}
+
+func TestManagerFlushesOutputWhenBufferReachesThreshold(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-output-threshold", TaskID: "task-1", TaskName: "Output threshold",
+		Script: "printf '%16384s' '' | tr ' ' x; sleep 3",
+	}
+	payload, _ := json.Marshal(dispatch)
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	for _, want := range []string{"execution:accepted", "execution:started"} {
+		if message := nextManagerMessage(t, messages); message.Type != want {
+			t.Fatalf("message = %q, want %q", message.Type, want)
+		}
+	}
+
+	message := nextManagerMessage(t, messages)
+	if message.Type != "execution:output" {
+		t.Fatalf("message = %q, want execution:output", message.Type)
+	}
+	var output workerprotocol.WorkerExecutionOutput
+	if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+	if len(output.Data) < outputFlushThreshold {
+		t.Fatalf("threshold flush contained %d bytes, want at least %d", len(output.Data), outputFlushThreshold)
+	}
+
+	if !manager.Cancel(dispatch.RunID) { t.Fatal("execution was not cancellable") }
+	for {
+		message = nextManagerMessage(t, messages)
+		if message.Type == "execution:completed" { break }
+	}
+}
