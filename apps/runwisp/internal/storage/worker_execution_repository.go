@@ -272,7 +272,9 @@ func (db *SQLiteDatabase) CompleteWorkerExecution(ctx context.Context, workerID,
 	if storedTaskID != taskID {
 		return ErrWorkerExecutionConflict
 	}
-	if currentStatus == "dispatched" {\n\t\treturn ErrWorkerExecutionState\n\t}\n\tif isWorkerExecutionTerminal(currentStatus) {
+	if currentStatus == "dispatched" {
+		return ErrWorkerExecutionState
+	}\n\tif isWorkerExecutionTerminal(currentStatus) {
 		if existingCompletion == status && existingFinal == lastOutputSequence {
 			return nil
 		}
