@@ -157,6 +157,8 @@ func TestWorkerWebSocketRegistrationAndHeartbeat(t *testing.T) {
 	frame, err = json.Marshal(workerprotocol.WorkerEnvelope{Type: "worker:goodbye", Data: goodbye})
 	require.NoError(t, err)
 	require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	// Read the close frame so the WebSocket close handshake completes.
+	_, _, _ = conn.Read(ctx)
 	require.Eventually(t, func() bool {
 		worker, err := workerDB.GetWorker(context.Background(), "worker-1")
 		return err == nil && worker.Status == "offline" && worker.DisconnectReason == "test_complete"
