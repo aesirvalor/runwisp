@@ -29,6 +29,7 @@ type Manager struct {
 	active  map[string]context.CancelFunc
 	session *Connection
 	wg      sync.WaitGroup
+	outputLocks sync.Map // run ID -> *sync.Mutex; preserves stdout/stderr sequence order
 }
 
 func NewManager(parent context.Context, store *RunStore, bootID string, concurrency int) (*Manager, error) {
@@ -386,17 +387,22 @@ func valueOrZero(value *int) int {
 }
 
 func persistOutput(manager *Manager, store *RunStore, runID, stream string, source io.Reader) error {
+	lockValue, _ := manager.outputLocks.LoadOrStore(runID, &sync.Mutex{})
+	outputMu := lockValue.(*sync.Mutex)
 	buffer := make([]byte, 32*1024)
 	for {
 		n, readErr := source.Read(buffer)
 		if n > 0 {
+			outputMu.Lock()
 			sequence, err := store.AppendOutput(context.Background(), runID, stream, buffer[:n])
 			if err != nil {
+				outputMu.Unlock()
 				return err
 			}
 			_ = manager.writeEnvelope(context.Background(), "execution:output", workerprotocol.WorkerExecutionOutput{
 				RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(buffer[:n]),
 			})
+			outputMu.Unlock()
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
