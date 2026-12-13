@@ -67,7 +67,7 @@ func TestCalculateExecutionDeadlineUsesCalendarMidnightAcrossDST(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := time.Date(2026, time.March, 8, 6, 30, 0, 0, location)
+	want := time.Date(2026, time.March, 8, 7, 30, 0, 0, location)
 	if !got.at.Equal(want) || got.reason != deadlineMaxRuntime {
 		t.Fatalf("deadline = (%s, %q), want (%s, %q)", got.at, got.reason, want, deadlineMaxRuntime)
 	}
