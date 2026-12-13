@@ -382,9 +382,9 @@ func isWorkerExecutionTerminal(status string) bool {
 
 
 // ReconcileWorkerExecutions resolves executions that the Worker no longer
-// reports as active after it has replayed its durable output and completion
-// outboxes for a new session. Completing executions are left alone because
-// their final output may still be arriving independently of completion ACKs.
+// reports as active after its initial durable outbox replay pass. Completing
+// executions are left alone because later output pages may still be arriving
+// independently of completion ACKs.
 func (db *SQLiteDatabase) ReconcileWorkerExecutions(ctx context.Context, workerID string, active []WorkerExecutionRecord, bootChanged bool, now time.Time) (int64, error) {
 	if workerID == "" || now.IsZero() {
 		return 0, fmt.Errorf("worker ID and reconciliation time are required")
