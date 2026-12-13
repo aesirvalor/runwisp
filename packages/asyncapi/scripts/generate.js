@@ -7,15 +7,19 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "yaml";
 import $RefParser from "@apidevtools/json-schema-ref-parser";
-import { generateGo } from "./go.js";
+import { generateStationGo, generateWorkerGo } from "./go.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname, "..");
 const asyncApiFile = join(rootDir, "asyncapi.yaml");
 
-const goOutputDir = join(
+const stationGoOutputDir = join(
     rootDir,
     "../../apps/runwisp/internal/generated/protocol",
+);
+const workerGoOutputDir = join(
+    rootDir,
+    "../../apps/runwisp/internal/generated/workerprotocol",
 );
 const tsOutputFile = join(rootDir, "src/generated/protocol-messages.ts");
 const tsOutputDir = dirname(tsOutputFile);
@@ -169,22 +173,36 @@ ${entries(controllerToWorker)}
     writeFileSync(tsOutputFile, outCode);
 }
 
-function writeGo(document) {
-    resetDir(goOutputDir);
-    const source = execSync("gofmt", { input: generateGo(document) }); // NOSONAR: dev-time codegen, PATH is the developer's own
-    writeFileSync(join(goOutputDir, "protocol.go"), source);
+function writeGo(document, generate, outputDir, filename) {
+    resetDir(outputDir);
+    const source = execSync("gofmt", { input: generate(document) }); // NOSONAR: dev-time codegen, PATH is the developer's own
+    writeFileSync(join(outputDir, filename), source);
 }
 
 async function run() {
+    const args = new Set(process.argv.slice(2));
+    const stationOnly = args.has("--station-go");
+    const workerOnly = args.has("--worker-go");
+    if (stationOnly && workerOnly) {
+        throw new Error("Choose one Go protocol target at a time.");
+    }
+
     const document = loadAsyncApiDocument();
-    const resolvedDocument = await resolveAsyncApiDocument(document);
+    if (!stationOnly && !workerOnly) {
+        const resolvedDocument = await resolveAsyncApiDocument(document);
+        console.log("Generating TypeScript types with Zod schemas...");
+        ensureDir(tsOutputDir);
+        await generateZod(resolvedDocument);
+    }
 
-    console.log("Generating TypeScript types with Zod schemas...");
-    ensureDir(tsOutputDir);
-    await generateZod(resolvedDocument);
-
-    console.log("Generating Go types...");
-    writeGo(document);
+    if (!workerOnly) {
+        console.log("Generating Station Go protocol types...");
+        writeGo(document, generateStationGo, stationGoOutputDir, "protocol.go");
+    }
+    if (!stationOnly) {
+        console.log("Generating Worker Go protocol types...");
+        writeGo(document, generateWorkerGo, workerGoOutputDir, "protocol.go");
+    }
 
     console.log("Done!");
 }
