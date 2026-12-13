@@ -152,15 +152,31 @@ func TestWorkerWebSocketRegistrationAndHeartbeat(t *testing.T) {
 			len(worker.ActiveExecutions) == 1 && worker.ActiveExecutions[0].ExecutionID == "exec-1"
 	}, time.Second, 10*time.Millisecond)
 
-	goodbye, err := json.Marshal(workerprotocol.WorkerGoodbye{Reason: "test_complete"})
+	// Revoking the credential invalidates the active session on its next heartbeat.
+	require.NoError(t, workerDB.RevokeWorkerCredential(context.Background(), "worker-1", "credential-1", time.Now().UTC()))
+	heartbeat, err = json.Marshal(workerprotocol.WorkerHeartbeat{
+		BootID: "boot-1", SentAtMs: time.Now().UnixMilli(), ActiveCount: 1,
+		Capacity: 2, ActiveExecutions: []workerprotocol.WorkerExecutionRef{
+			{ExecutionID: "exec-1", Status: "running"},
+		},
+	})
 	require.NoError(t, err)
-	frame, err = json.Marshal(workerprotocol.WorkerEnvelope{Type: "worker:goodbye", Data: goodbye})
+	frame, err = json.Marshal(workerprotocol.WorkerEnvelope{Type: "worker:heartbeat", Data: heartbeat})
 	require.NoError(t, err)
 	require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	_, payload, err = conn.Read(ctx)
+	require.NoError(t, err)
+	var goodbyeEnvelope workerprotocol.WorkerEnvelope
+	require.NoError(t, json.Unmarshal(payload, &goodbyeEnvelope))
+	require.Equal(t, "controller:goodbye", goodbyeEnvelope.Type)
+	var goodbye workerprotocol.ControllerGoodbye
+	require.NoError(t, json.Unmarshal(goodbyeEnvelope.Data, &goodbye))
+	require.False(t, goodbye.Retry)
+	require.Equal(t, "credential_revoked", goodbye.Code)
 	// Read the close frame so the WebSocket close handshake completes.
 	_, _, _ = conn.Read(ctx)
 	require.Eventually(t, func() bool {
 		worker, err := workerDB.GetWorker(context.Background(), "worker-1")
-		return err == nil && worker.Status == "offline" && worker.DisconnectReason == "test_complete"
+		return err == nil && worker.Status == "offline" && worker.DisconnectReason == "credential_revoked"
 	}, time.Second, 10*time.Millisecond)
 }
