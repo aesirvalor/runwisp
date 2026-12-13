@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package worker
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+)
+
+func TestRunRetriesConnectionFailuresUntilCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	connectCalls := 0
+	waitCalls := 0
+	cfg := Config{Credential: "worker-token", Concurrency: 4}
+	err := runWith(
+		ctx,
+		cfg,
+		func() []workerprotocol.WorkerExecutionRef { return nil },
+		func(_ context.Context, got Config) (*Connection, error) {
+			connectCalls++
+			if got.Credential != cfg.Credential || got.Concurrency != cfg.Concurrency {
+				t.Fatalf("connect received config %+v, want %+v", got, cfg)
+			}
+			return nil, errors.New("controller unavailable")
+		},
+		func(context.Context, *Connection, InventoryFunc) error {
+			t.Fatal("session must not run when connect fails")
+			return nil
+		},
+		func(_ context.Context, delay time.Duration) bool {
+			waitCalls++
+			if delay <= 0 {
+				t.Fatalf("reconnect delay = %s, want positive delay", delay)
+			}
+			cancel()
+			return false
+		},
+	)
+	if err != nil {
+		t.Fatalf("runWith returned %v, want nil after cancellation", err)
+	}
+	if connectCalls != 1 || waitCalls != 1 {
+		t.Fatalf("connect calls = %d, wait calls = %d; want 1 each", connectCalls, waitCalls)
+	}
+}
+
+func TestRunReconnectsAfterSessionEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	connectCalls := 0
+	sessionCalls := 0
+	waitCalls := 0
+	err := runWith(
+		ctx,
+		Config{},
+		nil,
+		func(context.Context, Config) (*Connection, error) {
+			connectCalls++
+			return &Connection{}, nil
+		},
+		func(context.Context, *Connection, InventoryFunc) error {
+			sessionCalls++
+			return errors.New("controller disconnected")
+		},
+		func(context.Context, time.Duration) bool {
+			waitCalls++
+			cancel()
+			return false
+		},
+	)
+	if err != nil {
+		t.Fatalf("runWith returned %v, want nil after cancellation", err)
+	}
+	if connectCalls != 1 || sessionCalls != 1 || waitCalls != 1 {
+		t.Fatalf("calls: connect=%d session=%d wait=%d; want 1 each", connectCalls, sessionCalls, waitCalls)
+	}
+}
+
+func TestReconnectDelayUsesBackoffCapAndRetryAfter(t *testing.T) {
+	if got := reconnectDelay(0, 0); got < 800*time.Millisecond || got > 1200*time.Millisecond {
+		t.Fatalf("first reconnect delay = %s, want roughly 1s", got)
+	}
+	if got := reconnectDelay(20, 0); got > reconnectMaximumDelay*12/10 {
+		t.Fatalf("capped reconnect delay = %s, exceeds jittered maximum", got)
+	}
+	retryAfter := 45 * time.Second
+	if got := reconnectDelay(0, retryAfter); got != retryAfter {
+		t.Fatalf("retry-after delay = %s, want %s", got, retryAfter)
+	}
+}
