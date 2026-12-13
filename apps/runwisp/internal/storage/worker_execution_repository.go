@@ -28,6 +28,7 @@ type WorkerExecution struct {
 	TaskID                      string
 	TaskName                    string
 	Status                      string
+	DispatchedAt                time.Time
 	AcceptedAt                  *time.Time
 	StartedAt                   *time.Time
 	FinishedAt                  *time.Time
@@ -60,9 +61,9 @@ func (db *SQLiteDatabase) CreateDispatchedWorkerExecution(ctx context.Context, w
 	}
 	now := dispatchedAt.UTC().UnixMilli()
 	result, err := db.db.ExecContext(ctx, `INSERT INTO worker_executions
-		(run_id, worker_id, task_id, task_name, status, updated_at_ms)
-		VALUES (?, ?, ?, ?, 'dispatched', ?)
-		ON CONFLICT(run_id) DO NOTHING`, runID, workerID, taskID, taskName, now)
+		(run_id, worker_id, task_id, task_name, status, dispatched_at_ms, updated_at_ms)
+		VALUES (?, ?, ?, ?, 'dispatched', ?, ?)
+		ON CONFLICT(run_id) DO NOTHING`, runID, workerID, taskID, taskName, now, now)
 	if err != nil {
 		return nil, false, err
 	}
@@ -273,13 +274,13 @@ func (db *SQLiteDatabase) CompleteWorkerExecution(ctx context.Context, workerID,
 // GetWorkerExecution returns one execution belonging to the specified Worker.
 func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error) {
 	var rec WorkerExecution
-	var accepted sql.NullInt64
+	var dispatched, accepted sql.NullInt64
 	var started, finished sql.NullInt64
 	var exit sql.NullInt64
-	err := db.db.QueryRowContext(ctx, `SELECT run_id, worker_id, task_id, task_name, status, accepted_at_ms,
+	err := db.db.QueryRowContext(ctx, `SELECT run_id, worker_id, task_id, task_name, status, dispatched_at_ms, accepted_at_ms,
 		started_at_ms, finished_at_ms, exit_code, error, last_output_sequence, completion_status,
 		completion_last_output_sequence FROM worker_executions WHERE worker_id=? AND run_id=?`, workerID, runID).
-		Scan(&rec.RunID, &rec.WorkerID, &rec.TaskID, &rec.TaskName, &rec.Status, &accepted,
+		Scan(&rec.RunID, &rec.WorkerID, &rec.TaskID, &rec.TaskName, &rec.Status, &dispatched, &accepted,
 			&started, &finished, &exit, &rec.Error, &rec.LastOutputSequence, &rec.CompletionStatus,
 			&rec.CompletionLastOutputSequence)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -288,7 +289,7 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 	if err != nil {
 		return nil, err
 	}
-	if accepted.Valid {\n\t\tt := time.UnixMilli(accepted.Int64).UTC()\n\t\trec.AcceptedAt = &t\n\t}
+	rec.DispatchedAt = time.UnixMilli(dispatched.Int64).UTC()\n\tif accepted.Valid {\n\t\tt := time.UnixMilli(accepted.Int64).UTC()\n\t\trec.AcceptedAt = &t\n\t}
 	if started.Valid {
 		t := time.UnixMilli(started.Int64).UTC()
 		rec.StartedAt = &t
