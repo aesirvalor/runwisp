@@ -99,6 +99,12 @@ type WorkerRepository interface {
 	MarkWorkerOfflineIfHeartbeatExpired(ctx context.Context, workerID, sessionID string, cutoff, now time.Time) (bool, error)
 	GetWorker(ctx context.Context, workerID string) (*WorkerRecord, error)
 	ListWorkers(ctx context.Context) ([]WorkerRecord, error)
+	AcceptWorkerExecution(ctx context.Context, workerID, runID, taskID, taskName string, acceptedAt time.Time) (*WorkerExecution, bool, error)
+	StartWorkerExecution(ctx context.Context, workerID, runID, taskID string, startedAt time.Time) error
+	AppendWorkerExecutionOutput(ctx context.Context, workerID, runID, taskID string, chunk WorkerExecutionOutputChunk, now time.Time) (int64, error)
+	CompleteWorkerExecution(ctx context.Context, workerID, runID, taskID, status string, finishedAt time.Time, exitCode *int, message string, lastOutputSequence int64) error
+	GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error)
+	ListWorkerExecutionOutput(ctx context.Context, workerID, runID string, afterSequence int64, limit int) ([]WorkerExecutionOutputChunk, error)
 }
 
 // PendingLogUploadRepository records the station executions whose log still
