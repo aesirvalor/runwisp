@@ -245,3 +245,41 @@ func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 		}
 	}
 }
+
+func TestManagerEnforcesTaskTimeout(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-timeout", TaskID: "task-1", TaskName: "Timeout test",
+		Script: "sleep 30", TimeoutMs: 100,
+	}
+	payload, _ := json.Marshal(dispatch)
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+
+	seenCompletion := false
+	for !seenCompletion {
+		message := nextManagerMessage(t, messages)
+		if message.Type == "execution:completed" {
+			var completed workerprotocol.WorkerExecutionCompleted
+			if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+			if completed.Status != workerprotocol.StatusTimedOut {
+				t.Fatalf("completion status = %q, want timed_out", completed.Status)
+			}
+			if !strings.Contains(completed.Error, "task timeout exceeded") {
+				t.Fatalf("completion error = %q, want task timeout reason", completed.Error)
+			}
+			seenCompletion = true
+		}
+	}
+	record, err := store.GetRun(context.Background(), dispatch.RunID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != RunStatusTimedOut { t.Fatalf("stored status = %q, want timed_out", record.Status) }
+}
