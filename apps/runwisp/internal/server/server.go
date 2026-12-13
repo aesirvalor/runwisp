@@ -33,6 +33,7 @@ type Server struct {
 	router      *chi.Mux
 	api         huma.API
 	db          storage.RunRepository
+	workerDB    storage.WorkerRepository
 	notifyRepo  storage.NotificationRepository
 	notifyHub   *inapp.Hub
 	taskManager runtime.TaskRunner
@@ -88,6 +89,7 @@ type Server struct {
 	// apiTokenFailures counts wrong API tokens per client IP, shared by every
 	// route that accepts one so they all feed and honour one lockout.
 	apiTokenFailures *failureLimiter
+	workerCredentialFailures *failureLimiter
 	proxyWarn        sync.Once // resolveClientIP's once-only untrusted-proxy warning
 	httpServer       *http.Server
 	unixServer       *http.Server
@@ -122,6 +124,7 @@ type Server struct {
 
 type Options struct {
 	DB              storage.RunRepository
+	WorkerDB        storage.WorkerRepository // optional Controller-side worker persistence; normally the same SQLite database as DB
 	NotificationDB  storage.NotificationRepository // required: /api/notifications routes are always registered
 	NotificationHub *inapp.Hub                     // optional; nil disables live notification events on /api/events/stream
 	TaskManager     runtime.TaskRunner
@@ -186,6 +189,7 @@ func New(opts Options) (*Server, error) {
 		shutdownCtx:       shutdownCtx,
 		shutdownCancel:    shutdownCancel,
 		db:                opts.DB,
+		workerDB:          opts.WorkerDB,
 		notifyRepo:        opts.NotificationDB,
 		notifyHub:         opts.NotificationHub,
 		taskManager:       opts.TaskManager,
@@ -262,6 +266,7 @@ func New(opts Options) (*Server, error) {
 	s.streams = newStreamLimiter(maxConcurrentStreams, maxStreamsPerIP)
 	s.logins = newLoginThrottle(time.Now)
 	s.apiTokenFailures = newFailureLimiter("API token")
+	s.workerCredentialFailures = newFailureLimiter("worker credential")
 	if err := s.setupRoutes(); err != nil {
 		return nil, fmt.Errorf("setup routes: %w", err)
 	}
