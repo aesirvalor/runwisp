@@ -85,6 +85,34 @@ func TestWorkerExecutionPersistenceAndOutputOrdering(t *testing.T) {
 		now.Add(6*time.Second), &exitCode, "", 1))
 }
 
+func TestWorkerExecutionRejectsDispatchAndRecordsWorkerRejection(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+	_, created, err := db.CreateDispatchedWorkerExecution(ctx, "worker-1", "run-rejected", "task-1", "backup", now)
+	require.NoError(t, err)
+	require.True(t, created)
+
+	require.ErrorIs(t, db.StartWorkerExecution(ctx, "worker-1", "run-rejected", "task-1", now), ErrWorkerExecutionState)
+	require.ErrorIs(t, db.CompleteWorkerExecution(ctx, "worker-1", "run-rejected", "task-1", "failed", now, nil, "premature", -1), ErrWorkerExecutionState)
+	_, err = db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-rejected", "task-1",
+		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "too early"}, now)
+	require.ErrorIs(t, err, ErrWorkerExecutionState)
+
+	require.NoError(t, db.RejectWorkerExecution(ctx, "worker-1", "run-rejected", "task-1", "capacity", "worker is full", now))
+	require.NoError(t, db.RejectWorkerExecution(ctx, "worker-1", "run-rejected", "task-1", "capacity", "worker is full", now.Add(time.Second)))
+	rec, err := db.GetWorkerExecution(ctx, "worker-1", "run-rejected")
+	require.NoError(t, err)
+	require.Equal(t, "rejected", rec.Status)
+	require.Equal(t, "capacity", rec.RejectionCode)
+	require.Equal(t, "worker is full", rec.Error)
+	require.NotNil(t, rec.FinishedAt)
+	require.ErrorIs(t, db.AcceptWorkerExecution(ctx, "worker-1", "run-rejected", "task-1", now), ErrWorkerExecutionState)
+}
+
 func TestWorkerExecutionRejectsInvalidIdentityAndOutput(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)
