@@ -24,6 +24,7 @@ type WorkerRecord struct {
 	Arch               string
 	Host               string
 	BootID             string
+	InventoryBootID    string
 	Concurrency        int
 	Capabilities       []string
 	SessionID          string
@@ -123,8 +124,8 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, s
 	if err != nil {
 		return err
 	}
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, connected_at=?, last_heartbeat_at=?, active_count=0, capacity=?, active_executions_json='[]', disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=?`,
-		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, now.UTC(), now.UTC(), concurrency, now.UTC(), workerID)
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=?`,
+		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, now.UTC(), now.UTC(), workerID)
 	if err != nil {
 		return err
 	}
@@ -149,8 +150,8 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, s
 	if err != nil {
 		return err
 	}
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET last_heartbeat_at=?, active_count=?, capacity=?, active_executions_json=?, updated_at=? WHERE worker_id=? AND session_id=? AND boot_id=? AND status='online'`,
-		now.UTC(), activeCount, capacity, string(inventory), now.UTC(), workerID, sessionID, bootID)
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET last_heartbeat_at=?, active_count=?, capacity=?, active_executions_json=?, inventory_boot_id=?, updated_at=? WHERE worker_id=? AND session_id=? AND boot_id=? AND status='online'`,
+		now.UTC(), activeCount, capacity, string(inventory), bootID, now.UTC(), workerID, sessionID, bootID)
 	if err != nil {
 		return err
 	}
@@ -196,7 +197,7 @@ func (db *SQLiteDatabase) MarkWorkerOfflineIfHeartbeatExpired(ctx context.Contex
 
 // GetWorker returns the durable worker state by identity.
 func (db *SQLiteDatabase) GetWorker(ctx context.Context, workerID string) (*WorkerRecord, error) {
-	row := db.db.QueryRowContext(ctx, `SELECT worker_id, name, status, version, os, arch, host, boot_id, concurrency, capabilities_json, session_id, connected_at, last_heartbeat_at, active_count, capacity, active_executions_json, disconnected_at, disconnect_reason, created_at, updated_at FROM workers WHERE worker_id=?`, workerID)
+	row := db.db.QueryRowContext(ctx, `SELECT worker_id, name, status, version, os, arch, host, boot_id, inventory_boot_id, concurrency, capabilities_json, session_id, connected_at, last_heartbeat_at, active_count, capacity, active_executions_json, disconnected_at, disconnect_reason, created_at, updated_at FROM workers WHERE worker_id=?`, workerID)
 	rec, err := scanWorker(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrWorkerNotFound
@@ -230,7 +231,7 @@ func scanWorker(row workerScanner) (*WorkerRecord, error) {
 	var rec WorkerRecord
 	var capabilities, executions string
 	var connected, heartbeat, disconnected sql.NullTime
-	if err := row.Scan(&rec.ID, &rec.Name, &rec.Status, &rec.Version, &rec.OS, &rec.Arch, &rec.Host, &rec.BootID, &rec.Concurrency, &capabilities, &rec.SessionID, &connected, &heartbeat, &rec.ActiveCount, &rec.Capacity, &executions, &disconnected, &rec.DisconnectReason, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
+	if err := row.Scan(&rec.ID, &rec.Name, &rec.Status, &rec.Version, &rec.OS, &rec.Arch, &rec.Host, &rec.BootID, &rec.InventoryBootID, &rec.Concurrency, &capabilities, &rec.SessionID, &connected, &heartbeat, &rec.ActiveCount, &rec.Capacity, &executions, &disconnected, &rec.DisconnectReason, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(capabilities), &rec.Capabilities); err != nil {
