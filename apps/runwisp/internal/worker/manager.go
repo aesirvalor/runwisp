@@ -231,6 +231,7 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 	status := RunStatusFailed
 	message := ""
 	finished := false
+	outputReadersDone := 0
 	for !finished {
 		select {
 		case waitErr = <-waitDone:
@@ -258,6 +259,7 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 			waitErr = <-waitDone
 			finished = true
 		case readErr := <-outputErr:
+			outputReadersDone++
 			if readErr != nil {
 				status = RunStatusFailed
 				message = fmt.Sprintf("persist execution output: %v", readErr)
@@ -268,7 +270,7 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 		}
 	}
 	readers.Wait()
-	for i := 0; i < 2; i++ {
+	for i := outputReadersDone; i < 2; i++ {
 		if readErr := <-outputErr; readErr != nil && message == "" {
 			status = RunStatusFailed
 			message = fmt.Sprintf("persist execution output: %v", readErr)
