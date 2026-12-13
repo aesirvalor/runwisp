@@ -484,6 +484,8 @@ func (srv *Server) setupRoutes() error {
 		srv.registerAuthStatusRoute(r)
 	})
 	srv.registerAuthRoutes()
+	// Worker WebSocket sessions authenticate with their own per-worker bearer credential.
+	srv.registerWorkerSocketRoute(srv.router)
 
 	// Public identity endpoint. Outside the authOrLocalTrusted group so a
 	// password-less launcher can query it on a port conflict; the handler's own
