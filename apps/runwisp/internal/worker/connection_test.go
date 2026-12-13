@@ -1,0 +1,148 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package worker
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+
+	"github.com/coder/websocket"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+)
+
+func TestConnectAuthenticatesAndCompletesWelcomeHandshake(t *testing.T) {
+	helloCh := make(chan workerprotocol.WorkerHello, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer test-worker-token" {
+			t.Errorf("Authorization header = %q, want bearer token", got)
+		}
+		if r.URL.RawQuery != "" {
+			t.Errorf("WebSocket URL unexpectedly has query %q", r.URL.RawQuery)
+		}
+
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+			Subprotocols:    []string{workerSubprotocol},
+			CompressionMode: websocket.CompressionDisabled,
+		})
+		if err != nil {
+			t.Errorf("accept WebSocket: %v", err)
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+
+		messageType, payload, err := conn.Read(r.Context())
+		if err != nil {
+			t.Errorf("read worker hello: %v", err)
+			return
+		}
+		if messageType != websocket.MessageText {
+			t.Errorf("hello message type = %v, want text", messageType)
+			return
+		}
+		var envelope workerprotocol.WorkerEnvelope
+		if err := json.Unmarshal(payload, &envelope); err != nil {
+			t.Errorf("decode hello envelope: %v", err)
+			return
+		}
+		if envelope.Type != "worker:hello" {
+			t.Errorf("hello type = %q, want worker:hello", envelope.Type)
+			return
+		}
+		var hello workerprotocol.WorkerHello
+		if err := json.Unmarshal(envelope.Data, &hello); err != nil {
+			t.Errorf("decode hello data: %v", err)
+			return
+		}
+		helloCh <- hello
+
+		welcomeData, _ := json.Marshal(workerprotocol.ControllerWelcome{
+			WorkerID:            "worker-123",
+			SessionID:           "session-456",
+			HeartbeatIntervalMs: 5000,
+			HeartbeatTimeoutMs:  15000,
+			MaxFrameBytes:       1048576,
+			ServerTimeMs:        123456789,
+		})
+		response, _ := json.Marshal(workerprotocol.WorkerEnvelope{
+			Type: "controller:welcome",
+			Data: welcomeData,
+		})
+		if err := conn.Write(r.Context(), websocket.MessageText, response); err != nil {
+			t.Errorf("write controller welcome: %v", err)
+		}
+	}))
+	defer server.Close()
+
+	serverURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{
+		ControllerURL: serverURL,
+		Credential:    "test-worker-token",
+		Version:       "1.2.3",
+		Concurrency:   4,
+	}
+	httpClient := server.Client()
+	httpClient.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs}
+
+	connection, err := connect(context.Background(), cfg, httpClient)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer connection.Close()
+
+	if connection.Welcome.WorkerID != "worker-123" {
+		t.Errorf("worker ID = %q, want worker-123", connection.Welcome.WorkerID)
+	}
+	if connection.Welcome.SessionID != "session-456" {
+		t.Errorf("session ID = %q, want session-456", connection.Welcome.SessionID)
+	}
+
+	select {
+	case hello := <-helloCh:
+		if len(hello.BootID) != 32 {
+			t.Errorf("boot ID length = %d, want 32 hex characters", len(hello.BootID))
+		}
+		if hello.Version != "1.2.3" || hello.Concurrency != 4 {
+			t.Errorf("unexpected hello metadata: %+v", hello)
+		}
+		if hello.Os == "" || hello.Arch == "" {
+			t.Errorf("hello is missing OS or architecture: %+v", hello)
+		}
+	default:
+		t.Fatal("server did not receive worker hello")
+	}
+}
+
+func TestConnectRejectsServerWithoutWorkerSubprotocol(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
+		if err != nil {
+			t.Errorf("accept WebSocket: %v", err)
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer server.Close()
+
+	serverURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = connect(context.Background(), Config{
+		ControllerURL: serverURL,
+		Credential:    "test-worker-token",
+		Version:       "1.0.0",
+		Concurrency:   1,
+	}, server.Client())
+	if err == nil {
+		t.Fatal("expected missing subprotocol to be rejected")
+	}
+}
