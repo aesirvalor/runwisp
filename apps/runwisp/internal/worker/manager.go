@@ -148,20 +148,17 @@ func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) err
 // their durable persistence. The Worker-local SQLite outbox survives restarts.
 func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
 	records, err := m.store.ListPendingCompletions(ctx)
-	if err != nil { return fmt.Errorf("list pending worker completions: %w", err) }
+	if err != nil {
+		return fmt.Errorf("list pending worker completions: %w", err)
+	}
 	for _, record := range records {
-		if record.FinishedAt == nil { return fmt.Errorf("terminal worker run %q has no finish timestamp", record.RunID) }
-		var exitCode int
-		if record.ExitCode != nil { exitCode = *record.ExitCode }
-		result := workerprotocol.WorkerExecutionCompleted{
-			RunID: record.RunID, TaskID: record.TaskID, FinishedAtMs: record.FinishedAt.UnixMilli(),
-			Status: workerprotocol.Status(record.Status), ExitCode: exitCode,
-			LastOutputSequence: record.LastOutputSequence, Error: record.Error,
+		if err := replayRunState(ctx, conn, &record); err != nil {
+			return err
 		}
-		if err := conn.writeEnvelope(ctx, "execution:completed", result); err != nil { return err }
 	}
 	return nil
 }
+
 func (m *Manager) Cancel(runID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -242,6 +239,21 @@ func replayRunState(ctx context.Context, conn *Connection, record *RunRecord) er
 	default:
 		if !isTerminalRunStatus(record.Status) || record.FinishedAt == nil {
 			return fmt.Errorf("worker run %q has invalid durable status %q", record.RunID, record.Status)
+		}
+		// Lifecycle frames may have been lost before the previous connection
+		// dropped. Replay them before completion so the Controller can safely
+		// apply a terminal result even when its last durable state was dispatched.
+		if err := conn.writeEnvelope(ctx, "execution:accepted", workerprotocol.WorkerExecutionAccepted{
+			RunID: record.RunID, TaskID: record.TaskID, AcceptedAtMs: record.AcceptedAt.UnixMilli(),
+		}); err != nil {
+			return err
+		}
+		if record.StartedAt != nil {
+			if err := conn.writeEnvelope(ctx, "execution:started", workerprotocol.WorkerExecutionStarted{
+				RunID: record.RunID, TaskID: record.TaskID, StartedAtMs: record.StartedAt.UnixMilli(),
+			}); err != nil {
+				return err
+			}
 		}
 		var exitCode int
 		if record.ExitCode != nil {
