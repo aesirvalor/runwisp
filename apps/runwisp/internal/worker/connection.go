@@ -32,6 +32,7 @@ type Connection struct {
 	Welcome     workerprotocol.ControllerWelcome
 	BootID      string
 	Concurrency int
+	RunStore    *RunStore
 	writeMu     sync.Mutex
 }
 
