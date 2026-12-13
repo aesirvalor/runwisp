@@ -47,28 +47,30 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 			return
 		}
 
-		_, heartbeatFrame, err := conn.Read(r.Context())
-		if err != nil {
-			serverDone <- err
-			return
-		}
-		var heartbeatEnvelope workerprotocol.WorkerEnvelope
-		if err := json.Unmarshal(heartbeatFrame, &heartbeatEnvelope); err != nil {
-			serverDone <- err
-			return
-		}
-		if heartbeatEnvelope.Type != "worker:heartbeat" {
-			serverDone <- errors.New("first session message was not worker:heartbeat")
-			return
-		}
-		var heartbeat workerprotocol.WorkerHeartbeat
-		if err := json.Unmarshal(heartbeatEnvelope.Data, &heartbeat); err != nil {
-			serverDone <- err
-			return
-		}
-		if heartbeat.BootID == "" || heartbeat.Capacity != 3 || heartbeat.ActiveCount != 1 || len(heartbeat.ActiveExecutions) != 1 {
-			serverDone <- errors.New("heartbeat inventory/capacity did not match")
-			return
+	for heartbeatIndex := 0; heartbeatIndex < 2; heartbeatIndex++ {
+			_, heartbeatFrame, err := conn.Read(r.Context())
+			if err != nil {
+				serverDone <- err
+				return
+			}
+			var heartbeatEnvelope workerprotocol.WorkerEnvelope
+			if err := json.Unmarshal(heartbeatFrame, &heartbeatEnvelope); err != nil {
+				serverDone <- err
+				return
+			}
+			if heartbeatEnvelope.Type != "worker:heartbeat" {
+				serverDone <- errors.New("expected initial/reconciled worker heartbeat")
+				return
+			}
+			var heartbeat workerprotocol.WorkerHeartbeat
+			if err := json.Unmarshal(heartbeatEnvelope.Data, &heartbeat); err != nil {
+				serverDone <- err
+				return
+			}
+			if heartbeat.BootID == "" || heartbeat.Capacity != 3 || heartbeat.ActiveCount != 1 || len(heartbeat.ActiveExecutions) != 1 {
+				serverDone <- errors.New("heartbeat inventory/capacity did not match")
+				return
+			}
 		}
 
 		pingData, _ := json.Marshal(workerprotocol.ControllerPing{Nonce: "nonce-abc", SentAtMs: time.Now().UnixMilli()})
