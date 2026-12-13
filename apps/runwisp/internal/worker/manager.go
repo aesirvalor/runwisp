@@ -83,6 +83,12 @@ func (m *Manager) writeEnvelope(ctx context.Context, messageType string, payload
 	return conn.writeEnvelope(ctx, messageType, payload)
 }
 
+func (m *Manager) sendEnvelope(messageType string, payload any) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = m.writeEnvelope(ctx, messageType, payload)
+}
+
 func (m *Manager) ActiveCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -288,7 +294,7 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 		m.finishRun(dispatch, RunStatusFailed, fmt.Sprintf("persist execution start: %v", err), nil)
 		return
 	}
-	_ = m.writeEnvelope(context.Background(), "execution:started", workerprotocol.WorkerExecutionStarted{
+	m.sendEnvelope("execution:started", workerprotocol.WorkerExecutionStarted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: startedAt.UnixMilli(),
 	})
 
@@ -392,7 +398,7 @@ func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, sta
 		log.Printf("persist completion for worker run %q: %v", dispatch.RunID, err)
 		return
 	}
-	_ = m.writeEnvelope(context.Background(), "execution:completed", workerprotocol.WorkerExecutionCompleted{
+	m.sendEnvelope("execution:completed", workerprotocol.WorkerExecutionCompleted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, FinishedAtMs: finishedAt.UnixMilli(),
 		Status: workerprotocol.Status(status), ExitCode: valueOrZero(exitCode),
 		LastOutputSequence: record.LastOutputSequence, Error: message,
@@ -419,7 +425,7 @@ func persistOutput(manager *Manager, store *RunStore, runID, stream string, sour
 				outputMu.Unlock()
 				return err
 			}
-			_ = manager.writeEnvelope(context.Background(), "execution:output", workerprotocol.WorkerExecutionOutput{
+			manager.sendEnvelope("execution:output", workerprotocol.WorkerExecutionOutput{
 				RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(buffer[:n]),
 			})
 			outputMu.Unlock()
