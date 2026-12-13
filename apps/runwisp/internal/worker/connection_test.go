@@ -5,7 +5,6 @@ package worker
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -89,10 +88,7 @@ func TestConnectAuthenticatesAndCompletesWelcomeHandshake(t *testing.T) {
 		Version:       "1.2.3",
 		Concurrency:   4,
 	}
-	httpClient := server.Client()
-	httpClient.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs}
-
-	connection, err := connect(context.Background(), cfg, httpClient)
+	connection, err := connect(context.Background(), cfg, server.Client())
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
