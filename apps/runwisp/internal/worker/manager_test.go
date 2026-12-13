@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+)
+
+func newManagerTestConnection(t *testing.T) (*Connection, <-chan workerprotocol.WorkerEnvelope) {
+	t.Helper()
+	received := make(chan workerprotocol.WorkerEnvelope, 16)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil { return }
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		for {
+			_, frame, err := conn.Read(r.Context())
+			if err != nil { return }
+			var envelope workerprotocol.WorkerEnvelope
+			if json.Unmarshal(frame, &envelope) != nil { return }
+			received <- envelope
+		}
+	}))
+	t.Cleanup(server.Close)
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+	client, _, err := websocket.Dial(context.Background(), wsURL, nil)
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func() { _ = client.Close(websocket.StatusNormalClosure, "test complete") })
+	return &Connection{Conn: client, BootID: "manager-test-boot"}, received
+}
+
+func nextManagerMessage(t *testing.T, messages <-chan workerprotocol.WorkerEnvelope) workerprotocol.WorkerEnvelope {
+	t.Helper()
+	select {
+	case message := <-messages:
+		return message
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for worker execution message")
+		return workerprotocol.WorkerEnvelope{}
+	}
+}
+
+func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-1", TaskID: "task-1", TaskName: "Output test",
+		Script: "printf 'worker-output'",
+	}
+	payload, _ := json.Marshal(dispatch)
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+
+	seen := map[string]bool{}
+	for !seen["execution:completed"] {
+		message := nextManagerMessage(t, messages)
+		seen[message.Type] = true
+		if message.Type == "execution:output" {
+			var output workerprotocol.WorkerExecutionOutput
+			if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+			if output.RunID != dispatch.RunID || output.Data != "worker-output" || output.Stream != workerprotocol.StreamStdout {
+				t.Fatalf("unexpected output: %+v", output)
+			}
+		}
+	}
+	if !seen["execution:accepted"] || !seen["execution:started"] || !seen["execution:output"] {
+		t.Fatalf("missing lifecycle/output messages: %+v", seen)
+	}
+	record, err := store.GetRun(context.Background(), dispatch.RunID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != RunStatusSucceeded || record.LastOutputSequence != 0 {
+		t.Fatalf("unexpected completed run: %+v", record)
+	}
+	chunks, err := store.ListPendingOutput(context.Background(), dispatch.RunID, 10)
+	if err != nil { t.Fatal(err) }
+	if len(chunks) != 1 || string(chunks[0].Data) != "worker-output" {
+		t.Fatalf("unexpected durable output: %+v", chunks)
+	}
+}
+
+func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+
+	first := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-active", TaskID: "task-1", TaskName: "Long run", Script: "sleep 30",
+	}
+	payload, _ := json.Marshal(first)
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if message := nextManagerMessage(t, messages); message.Type != "execution:accepted" {
+		t.Fatalf("first response = %q, want accepted", message.Type)
+	}
+	if message := nextManagerMessage(t, messages); message.Type != "execution:started" {
+		t.Fatalf("second response = %q, want started", message.Type)
+	}
+
+	second := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-rejected", TaskID: "task-2", TaskName: "Queued run", Script: "true",
+	}
+	payload, _ = json.Marshal(second)
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	rejected := nextManagerMessage(t, messages)
+	if rejected.Type != "execution:rejected" { t.Fatalf("response = %q, want rejected", rejected.Type) }
+	var response workerprotocol.WorkerExecutionRejected
+	if err := json.Unmarshal(rejected.Data, &response); err != nil { t.Fatal(err) }
+	if response.Code != "worker_busy" { t.Fatalf("rejection code = %q, want worker_busy", response.Code) }
+	if _, err := store.GetRun(context.Background(), second.RunID); err != ErrRunNotFound {
+		t.Fatalf("busy dispatch was persisted: %v", err)
+	}
+
+	if !manager.Cancel(first.RunID) { t.Fatal("active execution was not cancellable") }
+	completed := nextManagerMessage(t, messages)
+	if completed.Type != "execution:completed" { t.Fatalf("cancel result = %q, want completed", completed.Type) }
+	record, err := store.GetRun(context.Background(), first.RunID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != RunStatusCancelled { t.Fatalf("status = %q, want cancelled", record.Status) }
+}
