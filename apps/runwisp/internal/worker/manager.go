@@ -165,6 +165,11 @@ func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
 			return err
 		}
 	}
+	m.mu.Lock()
+	for _, result := range completed {
+		delete(m.completed, result.RunID)
+	}
+	m.mu.Unlock()
 	return nil
 }
 
@@ -432,10 +437,15 @@ func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, sta
 		Status: workerprotocol.Status(status), ExitCode: valueOrZero(exitCode),
 		LastOutputSequence: record.LastOutputSequence, Error: message,
 	}
-	m.mu.Lock()
-	m.completed[dispatch.RunID] = result
-	m.mu.Unlock()
-	m.sendEnvelope("execution:completed", result)
+	sendCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := m.writeEnvelope(sendCtx, "execution:completed", result); err != nil {
+		// Only retain completions that could not be sent. While disconnected,
+		// no new dispatches arrive, so this backlog is bounded by concurrency.
+		m.mu.Lock()
+		m.completed[dispatch.RunID] = result
+		m.mu.Unlock()
+	}
 }
 
 func valueOrZero(value *int) int {
