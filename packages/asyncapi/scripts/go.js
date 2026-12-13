@@ -56,6 +56,8 @@ function collectProtocolSchemas(document, channelNames, envelopeName) {
         }
     }
 
+    visitSchema(schemas[envelopeName]);
+
     for (const channelName of channelNames) {
         const channel = document.channels[channelName];
         const messageRefs =
