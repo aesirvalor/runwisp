@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -24,6 +25,8 @@ type Config struct {
 	Credential    string
 	Version       string
 	Concurrency   int
+	StatePath     string
+	BootID        string
 }
 
 // LoadConfig reads worker settings from the environment. An empty credential
@@ -81,12 +84,22 @@ func LoadConfig(version string) (Config, error) {
 		version = "0.0.0"
 	}
 
+	statePath := strings.TrimSpace(os.Getenv("RUNWISP_WORKER_STATE_PATH"))
+	if statePath == "" {
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			return Config{}, fmt.Errorf("resolve worker state directory: %w", err)
+		}
+		statePath = filepath.Join(configDir, "runwisp", "worker.db")
+	}
+
 	return Config{
 		WorkerID:      workerID,
 		ControllerURL: controllerURL,
 		Credential:    credential,
 		Version:       version,
 		Concurrency:   concurrency,
+		StatePath:     statePath,
 	}, nil
 }
 
