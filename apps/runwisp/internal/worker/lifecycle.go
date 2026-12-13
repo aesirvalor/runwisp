@@ -22,7 +22,7 @@ const (
 // retries transient connection failures and unexpected session termination.
 // A controller:goodbye with retry=false is treated as an intentional stop.
 func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
-	return runWith(ctx, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
+	return runWith(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
 		return conn.Run(ctx, inventory)
 	}, waitReconnect)
 }
@@ -33,6 +33,7 @@ type reconnectWaitFunc func(context.Context, time.Duration) bool
 
 func runWith(
 	ctx context.Context,
+	cfg Config,
 	inventory InventoryFunc,
 	connect connectFunc,
 	runSession sessionFunc,
@@ -50,7 +51,7 @@ func runWith(
 			return nil
 		}
 
-		conn, err := connect(ctx, Config{})
+		conn, err := connect(ctx, cfg)
 		connectedAt := time.Time{}
 		if err == nil {
 			connectedAt = time.Now()
