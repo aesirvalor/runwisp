@@ -99,7 +99,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var envelope workerprotocol.WorkerEnvelope
-	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.Type != "worker:hello" || len(envelope.Data) == 0 {
+	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.Type != "worker:hello" || !workerPayloadObject(envelope.Data) {
 		_ = conn.Close(websocket.StatusPolicyViolation, "invalid worker hello")
 		return
 	}
@@ -244,7 +244,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 			switch envelope.Type {
 			case "worker:heartbeat":
 				var heartbeat workerprotocol.WorkerHeartbeat
-				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &heartbeat) != nil || heartbeat.ActiveExecutions == nil || !validWorkerHeartbeat(heartbeat, bootID) {
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &heartbeat) != nil || heartbeat.ActiveExecutions == nil || !validWorkerHeartbeat(heartbeat, bootID) {
 					reason = "invalid_heartbeat"
 					return
 				}
@@ -270,21 +270,15 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				watchdog.Reset(workerHeartbeatTimeout)
 			case "worker:pong":
 				var pong workerprotocol.WorkerPong
-				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &pong) != nil || pong.Nonce == "" || pong.SentAtMs <= 0 {
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &pong) != nil || pong.Nonce == "" || pong.SentAtMs <= 0 {
 					reason = "invalid_pong"
 					return
 				}
 			case "worker:goodbye":
 				var goodbye workerprotocol.WorkerGoodbye
-				if len(envelope.Data) == 0 {
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &goodbye) != nil {
 					reason = "invalid_goodbye"
 					return
-				}
-				{
-					if err := json.Unmarshal(envelope.Data, &goodbye); err != nil {
-						reason = "invalid_goodbye"
-						return
-					}
 				}
 				reason = goodbye.Reason
 				if len(reason) > 1024 {
@@ -324,4 +318,9 @@ func validWorkerHeartbeat(heartbeat workerprotocol.WorkerHeartbeat, bootID strin
 		seen[execution.ExecutionID] = struct{}{}
 	}
 	return true
+}
+
+// workerPayloadObject rejects absent, null, and non-object payloads before decoding.
+func workerPayloadObject(data json.RawMessage) bool {
+	return len(data) > 0 && strings.HasPrefix(strings.TrimSpace(string(data)), "{")
 }
