@@ -22,7 +22,16 @@ func killProcessTree(command *exec.Cmd) {
 		return
 	}
 	pid := command.Process.Pid
+	if err := syscall.Kill(-pid, 0); err != nil {
+		return
+	}
 	_ = syscall.Kill(-pid, syscall.SIGTERM)
-	time.Sleep(2 * time.Second)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(-pid, 0); err != nil {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
 }
