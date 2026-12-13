@@ -379,3 +379,86 @@ func isWorkerExecutionTerminal(status string) bool {
 		return false
 	}
 }
+
+
+// ReconcileWorkerExecutions resolves executions that the Worker no longer
+// reports as active after it has replayed its durable output and completion
+// outboxes for a new session. Completing executions are left alone because
+// their final output may still be arriving independently of completion ACKs.
+func (db *SQLiteDatabase) ReconcileWorkerExecutions(ctx context.Context, workerID string, active []WorkerExecutionRecord, bootChanged bool, now time.Time) (int64, error) {
+	if workerID == "" || now.IsZero() {
+		return 0, fmt.Errorf("worker ID and reconciliation time are required")
+	}
+	activeIDs := make(map[string]struct{}, len(active))
+	for _, execution := range active {
+		if execution.ExecutionID == "" {
+			return 0, fmt.Errorf("active execution ID is required")
+		}
+		activeIDs[execution.ExecutionID] = struct{}{}
+	}
+
+	tx, err := db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.QueryContext(ctx, `SELECT run_id, status FROM worker_executions
+		WHERE worker_id=? AND status IN ('dispatched','accepted','running','completing')`, workerID)
+	if err != nil {
+		return 0, err
+	}
+	type staleExecution struct {
+		runID  string
+		status string
+	}
+	var stale []staleExecution
+	for rows.Next() {
+		var item staleExecution
+		if err := rows.Scan(&item.runID, &item.status); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		// A completing run may still have output chunks awaiting their
+		// independent cumulative ACK. Do not turn it terminal prematurely.
+		if item.status == "completing" {
+			continue
+		}
+		if item.status == "dispatched" && !bootChanged {
+			// On the same process incarnation, an unaccepted dispatch may
+			// simply not have reached the Worker yet; it remains retryable.
+			continue
+		}
+		if _, exists := activeIDs[item.runID]; !exists {
+			stale = append(stale, item)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+
+	nowMs := now.UTC().UnixMilli()
+	for _, item := range stale {
+		reason := "worker no longer reports this execution as active"
+		if bootChanged {
+			reason = "worker process restarted before execution outcome was confirmed"
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE worker_executions
+			SET status='interrupted', finished_at_ms=?, error=?,
+			    completion_status='interrupted',
+			    completion_last_output_sequence=last_output_sequence,
+			    updated_at_ms=?
+			WHERE worker_id=? AND run_id=? AND status=?`,
+			nowMs, reason, nowMs, workerID, item.runID, item.status); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int64(len(stale)), nil
+}
