@@ -12,6 +12,7 @@ import (
 
 func TestLoadConfigDisabledWithoutCredential(t *testing.T) {
 	t.Setenv("RUNWISP_WORKER_TOKEN", "")
+	t.Setenv("RUNWISP_WORKER_ID", "")
 	t.Setenv("RUNWISP_CONTROLLER_URL", "")
 	cfg, err := LoadConfig("1.2.3")
 	require.NoError(t, err)
