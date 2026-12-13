@@ -175,6 +175,8 @@ func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) 
 			Nonce:    ping.Nonce,
 			SentAtMs: time.Now().UnixMilli(),
 		})
+	case "execution:dispatch":
+		return c.handleExecutionDispatch(ctx, envelope.Data)
 	case "controller:goodbye":
 		var goodbye workerprotocol.ControllerGoodbye
 		if len(envelope.Data) == 0 {
