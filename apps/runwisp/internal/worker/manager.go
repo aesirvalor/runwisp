@@ -144,9 +144,8 @@ func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) err
 	return nil
 }
 
-// ReplayCompleted resends terminal events produced during this Worker
-// process after reconnect. The Controller must treat completion by RunID as
-// idempotent because a prior session may have delivered the same event.
+// ReplayCompleted resends terminal events until the Controller acknowledges
+// their durable persistence. The Worker-local SQLite outbox survives restarts.
 func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
 	records, err := m.store.ListPendingCompletions(ctx)
 	if err != nil { return fmt.Errorf("list pending worker completions: %w", err) }
