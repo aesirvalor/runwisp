@@ -75,14 +75,14 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	require.Equal(t, "boot-2", worker.InventoryBootID)
 	require.Empty(t, worker.ActiveExecutions)
 
-	changed, err := db.MarkWorkerOfflineIfHeartbeatExpired(ctx, "worker-1", "session-2", now.Add(3*time.Second), now.Add(4*time.Second))
+	changed, err := db.MarkWorkerOfflineIfHeartbeatExpired(ctx, "worker-1", "session-2", now.Add(4*time.Second), now.Add(5*time.Second))
 	require.True(t, changed)
 	worker, err = db.GetWorker(ctx, "worker-1")
 	require.NoError(t, err)
 	require.Equal(t, "offline", worker.Status)
 	require.Equal(t, "heartbeat_timeout", worker.DisconnectReason)
 
-	changed, err = db.MarkWorkerOfflineIfHeartbeatExpired(ctx, "worker-1", "session-2", now.Add(5*time.Second), now.Add(6*time.Second))
+	changed, err = db.MarkWorkerOfflineIfHeartbeatExpired(ctx, "worker-1", "session-2", now.Add(6*time.Second), now.Add(7*time.Second))
 	require.NoError(t, err)
 	require.False(t, changed)
 }
