@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -235,20 +236,36 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 	command.Dir = dispatch.WorkingDirectory
 	configureProcess(command)
 
-	stdout, err := command.StdoutPipe()
+	stdoutReader, stdoutWriter, err := os.Pipe()
 	if err != nil {
 		m.finishWithoutStart(dispatch, fmt.Errorf("create stdout pipe: %w", err))
 		return
 	}
-	stderr, err := command.StderrPipe()
+	stderrReader, stderrWriter, err := os.Pipe()
 	if err != nil {
+		_ = stdoutReader.Close()
+		_ = stdoutWriter.Close()
 		m.finishWithoutStart(dispatch, fmt.Errorf("create stderr pipe: %w", err))
 		return
 	}
+	command.Stdout = stdoutWriter
+	command.Stderr = stderrWriter
 	if err := command.Start(); err != nil {
+		_ = stdoutReader.Close()
+		_ = stdoutWriter.Close()
+		_ = stderrReader.Close()
+		_ = stderrWriter.Close()
 		m.finishWithoutStart(dispatch, fmt.Errorf("start bash: %w", err))
 		return
 	}
+	// The child owns its copies now. Closing the parent write ends lets the
+	// readers observe EOF after the process group exits.
+	_ = stdoutWriter.Close()
+	_ = stderrWriter.Close()
+	defer stdoutReader.Close()
+	defer stderrReader.Close()
+	defer m.outputLocks.Delete(dispatch.RunID)
+
 
 	startedAt := time.Now()
 	if err := m.store.MarkRunStarted(context.Background(), dispatch.RunID, startedAt); err != nil {
@@ -265,11 +282,11 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 	readers.Add(2)
 	go func() {
 		defer readers.Done()
-		outputErrors <- persistOutput(m, m.store, dispatch.RunID, "stdout", stdout)
+		outputErrors <- persistOutput(m, m.store, dispatch.RunID, "stdout", stdoutReader)
 	}()
 	go func() {
 		defer readers.Done()
-		outputErrors <- persistOutput(m, m.store, dispatch.RunID, "stderr", stderr)
+		outputErrors <- persistOutput(m, m.store, dispatch.RunID, "stderr", stderrReader)
 	}()
 
 	var taskTimeout time.Duration
