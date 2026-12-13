@@ -4,7 +4,6 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -208,5 +207,3 @@ func (srv *Server) registerWorkerSocketRoute(r chi.Router) {
 		r.Get("/api/v1/worker/ws", srv.handleWorkerWebSocket)
 	}
 }
-
-var _ = context.Background
