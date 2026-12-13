@@ -29,6 +29,12 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 	if err != nil {
 		return fmt.Errorf("initialize worker state: %w", err)
 	}
+	manager, err := NewManager(ctx, store, cfg.BootID, cfg.Concurrency)
+	if err != nil {
+		_ = store.Close()
+		return fmt.Errorf("initialize worker execution manager: %w", err)
+	}
+	defer manager.Close()
 	defer func() {
 		if err := store.Close(); err != nil {
 			log.Printf("close worker state database: %v", err)
@@ -37,6 +43,10 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 
 	return runWith(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
 		conn.RunStore = store
+		conn.Manager = manager
+		if inventory == nil {
+			inventory = manager.InventorySnapshot
+		}
 		return conn.Run(ctx, inventory)
 	}, waitReconnect)
 }
