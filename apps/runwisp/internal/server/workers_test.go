@@ -451,8 +451,11 @@ func TestWorkerReconnectWithNewBootMarksUnreportedExecutionsInterrupted(t *testi
 		ActiveCount: 0, Capacity: 2, ActiveExecutions: []workerprotocol.WorkerExecutionRef{},
 	}
 	send("worker:heartbeat", heartbeat)
-	send("worker:heartbeat", heartbeat)
+	recordBeforeBarrier, err := workerDB.GetWorkerExecution(ctx, "worker-1", "run-old-boot")
+	require.NoError(t, err)
+	require.Equal(t, "running", recordBeforeBarrier.Status, "first heartbeat must not reconcile before outbox replay")
 
+	send("worker:heartbeat", heartbeat)
 	require.Eventually(t, func() bool {
 		record, getErr := workerDB.GetWorkerExecution(ctx, "worker-1", "run-old-boot")
 		return getErr == nil && record.Status == "interrupted"
