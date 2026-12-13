@@ -62,7 +62,10 @@ function collectProtocolSchemas(
     }
 
     visitSchema(schemas[envelopeName]);
-    for (const name of additionalRoots) visitSchema(schemas[name]);
+    for (const name of additionalRoots) {
+        names.add(name);
+        visitSchema(schemas[name]);
+    }
 
     for (const channelName of channelNames) {
         const channel = document.channels[channelName];
