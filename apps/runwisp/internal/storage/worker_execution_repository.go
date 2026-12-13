@@ -28,7 +28,7 @@ type WorkerExecution struct {
 	TaskID                      string
 	TaskName                    string
 	Status                      string
-	AcceptedAt                  time.Time
+	AcceptedAt                  *time.Time
 	StartedAt                   *time.Time
 	FinishedAt                  *time.Time
 	ExitCode                    *int
@@ -45,9 +45,9 @@ type WorkerExecutionOutputChunk struct {
 	Data     string
 }
 
-// AcceptWorkerExecution inserts the first durable Controller record. A repeat
-// for the same worker/task is idempotent and never resets later state.
-func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, runID, taskID, taskName string, acceptedAt time.Time) (*WorkerExecution, bool, error) {
+// CreateDispatchedWorkerExecution records the run before the Controller sends
+// execution:dispatch. This makes dispatch durable across Controller restarts.
+func (db *SQLiteDatabase) CreateDispatchedWorkerExecution(ctx context.Context, workerID, runID, taskID, taskName string, dispatchedAt time.Time) (*WorkerExecution, bool, error) {
 	if workerID == "" || runID == "" || taskID == "" || taskName == "" {
 		return nil, false, fmt.Errorf("worker id, run id, task id, and task name are required")
 	}
@@ -58,11 +58,11 @@ func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, r
 	if !workerExists {
 		return nil, false, ErrWorkerNotFound
 	}
-	now := acceptedAt.UTC().UnixMilli()
+	now := dispatchedAt.UTC().UnixMilli()
 	result, err := db.db.ExecContext(ctx, `INSERT INTO worker_executions
-		(run_id, worker_id, task_id, task_name, status, accepted_at_ms, updated_at_ms)
-		VALUES (?, ?, ?, ?, 'accepted', ?, ?)
-		ON CONFLICT(run_id) DO NOTHING`, runID, workerID, taskID, taskName, now, now)
+		(run_id, worker_id, task_id, task_name, status, updated_at_ms)
+		VALUES (?, ?, ?, ?, 'dispatched', ?)
+		ON CONFLICT(run_id) DO NOTHING`, runID, workerID, taskID, taskName, now)
 	if err != nil {
 		return nil, false, err
 	}
@@ -74,10 +74,44 @@ func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, r
 	if err != nil {
 		return nil, false, err
 	}
-	if rec.TaskID != taskID {
+	if rec.TaskID != taskID || rec.TaskName != taskName {
 		return nil, false, ErrWorkerExecutionConflict
 	}
 	return rec, inserted == 1, nil
+}
+
+// AcceptWorkerExecution records the Worker acknowledgement for an existing
+// Controller-created dispatch. Duplicate or delayed acknowledgements never
+// move a later execution state backwards.
+func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, runID, taskID string, acceptedAt time.Time) error {
+	if workerID == "" || runID == "" || taskID == "" || acceptedAt.IsZero() {
+		return fmt.Errorf("worker id, run id, task id, and acceptance time are required")
+	}
+	result, err := db.db.ExecContext(ctx, `UPDATE worker_executions
+		SET status='accepted', accepted_at_ms=?, updated_at_ms=?
+		WHERE worker_id=? AND run_id=? AND task_id=? AND status='dispatched'`,
+		acceptedAt.UTC().UnixMilli(), time.Now().UTC().UnixMilli(), workerID, runID, taskID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	rec, err := db.GetWorkerExecution(ctx, workerID, runID)
+	if err != nil {
+		return err
+	}
+	if rec.TaskID != taskID {
+		return ErrWorkerExecutionConflict
+	}
+	if rec.Status == "accepted" || rec.Status == "running" || rec.Status == "completing" || isWorkerExecutionTerminal(rec.Status) {
+		return nil
+	}
+	return ErrWorkerExecutionState
 }
 
 // StartWorkerExecution records the start transition without moving a terminal
@@ -239,7 +273,7 @@ func (db *SQLiteDatabase) CompleteWorkerExecution(ctx context.Context, workerID,
 // GetWorkerExecution returns one execution belonging to the specified Worker.
 func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error) {
 	var rec WorkerExecution
-	var accepted int64
+	var accepted sql.NullInt64
 	var started, finished sql.NullInt64
 	var exit sql.NullInt64
 	err := db.db.QueryRowContext(ctx, `SELECT run_id, worker_id, task_id, task_name, status, accepted_at_ms,
@@ -254,7 +288,7 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 	if err != nil {
 		return nil, err
 	}
-	rec.AcceptedAt = time.UnixMilli(accepted).UTC()
+	if accepted.Valid {\n\t\tt := time.UnixMilli(accepted.Int64).UTC()\n\t\trec.AcceptedAt = &t\n\t}
 	if started.Valid {
 		t := time.UnixMilli(started.Int64).UTC()
 		rec.StartedAt = &t
