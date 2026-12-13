@@ -76,6 +76,15 @@ func (db *SQLiteDatabase) CreateWorker(ctx context.Context, workerID, credential
 	return tx.Commit()
 }
 
+// CreateWorkerCredential adds a credential to an existing worker identity.
+func (db *SQLiteDatabase) CreateWorkerCredential(ctx context.Context, workerID, credentialID string, tokenHash [32]byte, now time.Time) error {
+	if workerID == "" || credentialID == "" {
+		return fmt.Errorf("worker id and credential id are required")
+	}
+	_, err := db.db.ExecContext(ctx, `INSERT INTO worker_credentials (credential_id, worker_id, token_hash, created_at) VALUES (?, ?, ?, ?)`, credentialID, workerID, tokenHash[:], now.UTC())
+	return err
+}
+
 // AuthenticateWorkerCredential resolves a presented token hash to a worker.
 // Revoked credentials are indistinguishable from unknown credentials.
 func (db *SQLiteDatabase) AuthenticateWorkerCredential(ctx context.Context, token string) (WorkerCredentialRecord, error) {
@@ -99,8 +108,8 @@ func (db *SQLiteDatabase) AuthenticateWorkerCredential(ctx context.Context, toke
 }
 
 // RevokeWorkerCredential revokes a credential without deleting its audit row.
-func (db *SQLiteDatabase) RevokeWorkerCredential(ctx context.Context, credentialID string, now time.Time) error {
-	result, err := db.db.ExecContext(ctx, `UPDATE worker_credentials SET revoked_at = ? WHERE credential_id = ? AND revoked_at IS NULL`, now.UTC(), credentialID)
+func (db *SQLiteDatabase) RevokeWorkerCredential(ctx context.Context, workerID, credentialID string, now time.Time) error {
+	result, err := db.db.ExecContext(ctx, `UPDATE worker_credentials SET revoked_at = ? WHERE worker_id = ? AND credential_id = ? AND revoked_at IS NULL`, now.UTC(), workerID, credentialID)
 	if err != nil {
 		return err
 	}
