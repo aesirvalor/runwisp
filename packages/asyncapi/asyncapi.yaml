@@ -611,13 +611,15 @@ components:
       type: object
       description: |
         Full current inventory, not a delta. On each session the Worker sends
-        an initial heartbeat, replays its durable output and completion
-        outboxes, then sends a second heartbeat as the replay-complete barrier.
-        The Controller reconciles only after that second heartbeat. A matching
-        bootId means the Worker process survived the disconnect; a changed
-        bootId means the previous process stopped and any old nonterminal run
-        not completed by replay is interrupted. Completing runs remain pending
-        until their independently acknowledged output has arrived.
+        an initial heartbeat, performs an initial pass over its durable
+        output and completion outboxes, then sends a second heartbeat as the
+        replay-pass barrier. Further output pages are sent as cumulative ACKs
+        arrive. The Controller reconciles only after that second heartbeat.
+        A matching bootId means the Worker process survived the disconnect; a
+        changed bootId means the previous process stopped and old dispatched,
+        accepted or running runs not resolved by replay are interrupted.
+        Completing runs remain pending until their promised final output
+        sequence has arrived.
       properties:
         bootId: { type: string, minLength: 1, maxLength: 128 }
         sentAtMs: { type: integer, format: int64, minimum: 1 }
