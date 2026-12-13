@@ -119,6 +119,21 @@ func TestConnectAuthenticatesAndCompletesWelcomeHandshake(t *testing.T) {
 	}
 }
 
+func TestBuildHelloPreservesProcessBootID(t *testing.T) {
+	cfg := Config{WorkerID: "worker-123", BootID: "stable-process-boot-id", Version: "1.0.0"}
+	first, err := buildHello(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := buildHello(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.BootID != cfg.BootID || second.BootID != cfg.BootID {
+		t.Fatalf("hello boot IDs = %q and %q, want stable %q", first.BootID, second.BootID, cfg.BootID)
+	}
+}
+
 func TestConnectRejectsServerWithoutWorkerSubprotocol(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
