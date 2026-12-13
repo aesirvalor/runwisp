@@ -19,6 +19,7 @@ import (
 
 func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 	serverDone := make(chan error, 1)
+	pongDone := make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 			Subprotocols: []string{workerSubprotocol},
@@ -98,6 +99,7 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 			serverDone <- errors.New("pong did not echo nonce or timestamp")
 			return
 		}
+		close(pongDone)
 
 		_, goodbyeFrame, err := conn.Read(r.Context())
 		if err != nil {
@@ -136,8 +138,13 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 		})
 	}()
 
-	// Allow the initial heartbeat and ping/pong exchange to complete.
-	time.Sleep(50 * time.Millisecond)
+	// Wait until the server has received and validated the pong before shutting down.
+	select {
+	case <-pongDone:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("timed out waiting for worker:pong")
+	}
 	cancel()
 	if err := <-runDone; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want context.Canceled", err)
