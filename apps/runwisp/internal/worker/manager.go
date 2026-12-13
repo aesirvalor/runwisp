@@ -27,6 +27,7 @@ type Manager struct {
 
 	mu     sync.Mutex
 	active map[string]context.CancelFunc
+	session *Connection
 	wg     sync.WaitGroup
 }
 
@@ -55,6 +56,30 @@ func (m *Manager) Close() {
 }
 
 // ActiveCount returns the number of processes currently occupying slots.
+func (m *Manager) AttachSession(conn *Connection) {
+	m.mu.Lock()
+	m.session = conn
+	m.mu.Unlock()
+}
+
+func (m *Manager) DetachSession(conn *Connection) {
+	m.mu.Lock()
+	if m.session == conn {
+		m.session = nil
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) writeEnvelope(ctx context.Context, messageType string, payload any) error {
+	m.mu.Lock()
+	conn := m.session
+	m.mu.Unlock()
+	if conn == nil {
+		return fmt.Errorf("worker controller session is not connected")
+	}
+	return conn.writeEnvelope(ctx, messageType, payload)
+}
+
 func (m *Manager) ActiveCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -167,7 +192,7 @@ func (m *Manager) handleDispatch(ctx context.Context, conn *Connection, dispatch
 			delete(m.active, dispatch.RunID)
 			m.mu.Unlock()
 		}()
-		m.execute(runCtx, conn, dispatch)
+		m.execute(runCtx, dispatch)
 	}()
 	return writeErr
 }
@@ -201,14 +226,14 @@ func replayRunState(ctx context.Context, conn *Connection, record *RunRecord) er
 	}
 }
 
-func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch workerprotocol.WorkerExecutionDispatch) {
+func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExecutionDispatch) {
 	command := exec.Command("bash", "-c", dispatch.Script)
 	command.Dir = dispatch.WorkingDirectory
 	configureProcess(command)
 
 	stdout, err := command.StdoutPipe()
 	if err != nil {
-		m.finishWithoutStart(ctx, conn, dispatch, fmt.Errorf("create stdout pipe: %w", err))
+		m.finishWithoutStart(ctx, dispatch, fmt.Errorf("create stdout pipe: %w", err))
 		return
 	}
 	stderr, err := command.StderrPipe()
@@ -227,14 +252,14 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 		_ = command.Wait()
 		return
 	}
-	_ = conn.writeEnvelope(context.Background(), "execution:started", workerprotocol.WorkerExecutionStarted{
+	_ = m.writeEnvelope(context.Background(), "execution:started", workerprotocol.WorkerExecutionStarted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: startedAt.UnixMilli(),
 	})
 
 	outputErr := make(chan error, 2)
 	var readers sync.WaitGroup
 	readers.Add(2)
-	go func() { defer readers.Done(); outputErr <- persistOutput(ctx, m.store, conn, dispatch.RunID, "stdout", stdout) }()
+	go func() { defer readers.Done(); outputErr <- persistOutput(m, m.store, dispatch.RunID, "stdout", stdout) }()
 	go func() { defer readers.Done(); outputErr <- persistOutput(ctx, m.store, conn, dispatch.RunID, "stderr", stderr) }()
 
 	var taskTimeout time.Duration
@@ -318,14 +343,14 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 	if err := m.store.MarkRunCompleted(context.Background(), dispatch.RunID, status, finishedAt, exitCode, message, record.LastOutputSequence); err != nil {
 		return
 	}
-	_ = conn.writeEnvelope(context.Background(), "execution:completed", workerprotocol.WorkerExecutionCompleted{
+	_ = m.writeEnvelope(context.Background(), "execution:completed", workerprotocol.WorkerExecutionCompleted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, FinishedAtMs: finishedAt.UnixMilli(),
 		Status: workerprotocol.Status(status), ExitCode: valueOrZero(exitCode),
 		LastOutputSequence: record.LastOutputSequence, Error: message,
 	})
 }
 
-func (m *Manager) finishWithoutStart(ctx context.Context, conn *Connection, dispatch workerprotocol.WorkerExecutionDispatch, cause error) {
+func (m *Manager) finishWithoutStart(ctx context.Context, dispatch workerprotocol.WorkerExecutionDispatch, cause error) {
 	now := time.Now().UTC()
 	record, err := m.store.GetRun(context.Background(), dispatch.RunID)
 	if err != nil {
@@ -345,7 +370,7 @@ func valueOrZero(value *int) int {
 	return *value
 }
 
-func persistOutput(ctx context.Context, store *RunStore, conn *Connection, runID, stream string, source interface{ Read([]byte) (int, error) }) error {
+func persistOutput(manager *Manager, store *RunStore, runID, stream string, source interface{ Read([]byte) (int, error) }) error {
 	buffer := make([]byte, 32*1024)
 	for {
 		n, readErr := source.Read(buffer)
@@ -354,7 +379,7 @@ func persistOutput(ctx context.Context, store *RunStore, conn *Connection, runID
 			if err != nil {
 				return err
 			}
-			_ = conn.writeEnvelope(context.Background(), "execution:output", workerprotocol.WorkerExecutionOutput{
+			_ = manager.writeEnvelope(context.Background(), "execution:output", workerprotocol.WorkerExecutionOutput{
 				RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(buffer[:n]),
 			})
 		}
@@ -363,9 +388,6 @@ func persistOutput(ctx context.Context, store *RunStore, conn *Connection, runID
 				return nil
 			}
 			return readErr
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
 		}
 	}
 }
