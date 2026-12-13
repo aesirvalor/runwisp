@@ -47,3 +47,8 @@ Go type mapping comes from the schema itself: `format: int64` → `int64`, `null
 ## License
 
 [Apache-2.0](LICENSE)
+
+
+## Worker execution messages
+
+The Worker protocol dispatches one concrete run at a time. `taskId` identifies the stable WorkerTask definition; `runId` identifies one scheduled or manually triggered execution. Dispatch includes the Bash-compatible script and execution settings, but never the cron schedule. The Worker durably records a run before accepting it, reports start/output/completion, retains output chunks until the Controller acknowledges durable storage, and never starts a previously accepted run again after restart.
