@@ -14,6 +14,7 @@ tasks:
     outputs:
       - 'src/generated'
       - '/apps/runwisp/internal/generated/protocol'
+      - '/apps/runwisp/internal/generated/workerprotocol'
 
   generate-station-go:
     description: 'Generate only the Station Go protocol package.'
