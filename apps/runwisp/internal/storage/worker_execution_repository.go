@@ -51,6 +51,13 @@ func (db *SQLiteDatabase) AcceptWorkerExecution(ctx context.Context, workerID, r
 	if workerID == "" || runID == "" || taskID == "" || taskName == "" {
 		return nil, false, fmt.Errorf("worker id, run id, task id, and task name are required")
 	}
+	var workerExists bool
+	if err := db.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workers WHERE worker_id = ?)`, workerID).Scan(&workerExists); err != nil {
+		return nil, false, err
+	}
+	if !workerExists {
+		return nil, false, ErrWorkerNotFound
+	}
 	now := acceptedAt.UTC().UnixMilli()
 	result, err := db.db.ExecContext(ctx, `INSERT INTO worker_executions
 		(run_id, worker_id, task_id, task_name, status, accepted_at_ms, updated_at_ms)
