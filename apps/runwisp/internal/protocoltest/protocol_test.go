@@ -63,6 +63,7 @@ func TestStationEnvelopePayloadRoundTrip(t *testing.T) {
 
 func TestWorkerHelloRoundTrip(t *testing.T) {
 	input := workerprotocol.WorkerHello{
+		WorkerID:     "worker-postgresbackup-cluster1",
 		BootID:       "boot-123",
 		Version:      "1.0.0",
 		Os:           "linux",
