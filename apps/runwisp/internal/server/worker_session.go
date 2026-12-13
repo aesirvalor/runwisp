@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/oklog/ulid/v2"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/events"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/server/auth"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
@@ -109,6 +110,15 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if hello.WorkerID != credential.WorkerID {
+		reason := "identity_mismatch"
+		if _, lookupErr := srv.workerDB.GetWorker(r.Context(), hello.WorkerID); errors.Is(lookupErr, storage.ErrWorkerNotFound) {
+			reason = "unregistered_worker"
+		}
+		if srv.eventBus != nil {
+			srv.eventBus.Publish(events.EventWorkerConnectionRejected, events.WorkerConnectionRejectedEvent{
+				WorkerID: hello.WorkerID, Reason: reason,
+			})
+		}
 		_ = conn.Close(websocket.StatusPolicyViolation, "workerId does not match the authenticated credential")
 		return
 	}
