@@ -12,8 +12,8 @@ import (
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 )
 
-// handleExecutionDispatch durably records a run before acknowledging it.
-// It deliberately does not launch a process; execution is a later lifecycle step.
+// handleExecutionDispatch validates a dispatch and delegates admission to the
+// process manager when the Worker lifecycle has installed one.
 func (c *Connection) handleExecutionDispatch(ctx context.Context, payload []byte) error {
 	if len(payload) == 0 {
 		return fmt.Errorf("execution dispatch is missing data")
@@ -38,6 +38,9 @@ func (c *Connection) handleExecutionDispatch(ctx context.Context, payload []byte
 	}
 	if reason := validateDispatch(dispatch); reason != "" {
 		return c.rejectDispatch(ctx, dispatch.RunID, dispatch.TaskID, "invalid_dispatch", reason)
+	}
+	if c.Manager != nil {
+		return c.Manager.handleDispatch(ctx, c, dispatch)
 	}
 	if c.RunStore == nil {
 		return fmt.Errorf("worker run store is not configured")
