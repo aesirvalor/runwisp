@@ -108,6 +108,10 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		_ = conn.Close(websocket.StatusPolicyViolation, "invalid worker hello payload")
 		return
 	}
+	if hello.WorkerID != credential.WorkerID {
+		_ = conn.Close(websocket.StatusPolicyViolation, "workerId does not match the authenticated credential")
+		return
+	}
 
 	sessionID := ulid.Make().String()
 	now := time.Now().UTC()
@@ -118,6 +122,10 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 	); err != nil {
 		if errors.Is(err, storage.ErrWorkerNotFound) || errors.Is(err, storage.ErrWorkerCredentialInvalid) {
 			_ = conn.Close(websocket.StatusPolicyViolation, "worker identity or credential is no longer valid")
+			return
+		}
+		if errors.Is(err, storage.ErrWorkerSessionActive) {
+			_ = conn.Close(websocket.StatusPolicyViolation, "this worker identity already has an active session; disconnect it before connecting another instance")
 			return
 		}
 		_ = conn.Close(websocket.StatusInternalError, "worker registration failed")
