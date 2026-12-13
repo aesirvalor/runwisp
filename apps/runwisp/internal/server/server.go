@@ -236,7 +236,7 @@ func New(opts Options) (*Server, error) {
 	for _, t := range []events.EventType{
 		events.EventRunCreated, events.EventRunStarted, events.EventRunCompleted,
 		events.EventRunFailed, events.EventRunUpdated, events.EventRunDeleted,
-		events.EventSystemSample, events.EventConfigStale, events.EventTasksChanged,
+		events.EventWorkerConnectionRejected, events.EventSystemSample, events.EventConfigStale, events.EventTasksChanged,
 	} {
 		opts.EventBus.Subscribe(t, s.appEvents.ingest)
 	}
