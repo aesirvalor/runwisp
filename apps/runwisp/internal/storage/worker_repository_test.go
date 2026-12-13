@@ -45,6 +45,9 @@ func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "build-host", sha256.Sum256([]byte("token")), now))
 
 	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-1", "credential-1", "session-1", "boot-1", "1.2.3", "linux", "amd64", "build-host", 4, []string{"shell"}, now))
+	// A second connection with the same registered identity must not replace
+	// the currently active session.
+	require.ErrorIs(t, db.RegisterWorkerSession(ctx, "worker-1", "credential-1", "session-duplicate", "boot-duplicate", "1.2.3", "linux", "amd64", "build-host", 4, []string{"shell"}, now.Add(500*time.Millisecond)), ErrWorkerSessionActive)
 	executions := []WorkerExecutionRecord{{ExecutionID: "exec-1", Status: "running"}}
 	require.NoError(t, db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "session-1", "boot-1", 1, 4, executions, now.Add(time.Second)))
 
