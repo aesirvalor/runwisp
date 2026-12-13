@@ -139,6 +139,13 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	previousWorker, err := srv.workerDB.GetWorker(r.Context(), credential.WorkerID)
+	if err != nil {
+		_ = conn.Close(websocket.StatusInternalError, "worker profile lookup failed")
+		return
+	}
+	bootChanged := previousWorker.BootID != "" && previousWorker.BootID != hello.BootID
+
 	sessionID := ulid.Make().String()
 	now := time.Now().UTC()
 	if err := srv.workerDB.RegisterWorkerSession(
@@ -179,7 +186,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		_ = srv.workerDB.DisconnectWorker(context.Background(), credential.WorkerID, sessionID, "welcome_write_failed", time.Now().UTC())
 		return
 	}
-	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID)
+	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID, bootChanged)
 }
 
 func validWorkerProfileID(id string) bool {
@@ -227,7 +234,7 @@ func writeWorkerEnvelope(conn *websocket.Conn, messageType string, data any) err
 	return conn.Write(ctx, websocket.MessageText, frame)
 }
 
-func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, credentialID, sessionID, bootID string) {
+func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, credentialID, sessionID, bootID string, bootChanged bool) {
 	reason := "disconnected"
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -257,6 +264,8 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 	defer ticker.Stop()
 	watchdog := time.NewTimer(workerHeartbeatTimeout)
 	defer watchdog.Stop()
+	heartbeatCount := 0
+	reconciled := false
 
 	for {
 		select {
@@ -299,6 +308,15 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				reason = "invalid_envelope"
 				return
 			}
+			// Any valid inbound frame proves the peer is responsive. Replays can
+			// contain many output chunks before the reconciliation heartbeat.
+			if !watchdog.Stop() {
+				select {
+				case <-watchdog.C:
+				default:
+				}
+			}
+			watchdog.Reset(workerHeartbeatTimeout)
 			switch envelope.Type {
 			case "execution:accepted":
 				var accepted workerprotocol.WorkerExecutionAccepted
@@ -404,13 +422,19 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					}
 					return
 				}
-				if !watchdog.Stop() {
-					select {
-					case <-watchdog.C:
-					default:
+				heartbeatCount++
+				// The Worker sends one heartbeat before replaying its durable
+				// outboxes and a second after replay. Reconcile only after the
+				// second snapshot so terminal reports and output are applied first.
+				if heartbeatCount >= 2 && !reconciled {
+					if _, err := srv.workerDB.ReconcileWorkerExecutions(
+						parent, workerID, active, bootChanged, time.Now().UTC(),
+					); err != nil {
+						reason = "execution_reconciliation_failed"
+						return
 					}
+					reconciled = true
 				}
-				watchdog.Reset(workerHeartbeatTimeout)
 			case "worker:pong":
 				var pong workerprotocol.WorkerPong
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &pong) != nil || pong.Nonce == "" || pong.SentAtMs <= 0 {
