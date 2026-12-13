@@ -207,3 +207,90 @@ func TestUnregisteredWorkerIDIsRejectedAndPublishedToUIEvents(t *testing.T) {
 	require.Equal(t, "worker-unknown-container", rejected.WorkerID)
 	require.Equal(t, "unregistered_worker", rejected.Reason)
 }
+
+
+func TestWorkerExecutionLifecycleMessagesPersistBeforeOutputAck(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	token := "rwk_execution_lifecycle_token"
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(context.Background(), "worker-1", "credential-1", "build-host", sha256.Sum256([]byte(token)), now))
+	_, created, err := workerDB.CreateDispatchedWorkerExecution(context.Background(), "worker-1", "run-1", "task-1", "backup", now)
+	require.NoError(t, err)
+	require.True(t, created)
+
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+	httpServer := httptest.NewServer(s.router)
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws", &websocket.DialOptions{
+		HTTPHeader: headers, Subprotocols: []string{workerSubprotocol},
+	})
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	send := func(messageType string, payload any) {
+		t.Helper()
+		data, marshalErr := json.Marshal(payload)
+		require.NoError(t, marshalErr)
+		frame, marshalErr := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: data})
+		require.NoError(t, marshalErr)
+		require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	}
+	readEnvelope := func() workerprotocol.WorkerEnvelope {
+		t.Helper()
+		_, payload, readErr := conn.Read(ctx)
+		require.NoError(t, readErr)
+		var envelope workerprotocol.WorkerEnvelope
+		require.NoError(t, json.Unmarshal(payload, &envelope))
+		return envelope
+	}
+
+	send("worker:hello", workerprotocol.WorkerHello{
+		WorkerID: "worker-1", BootID: "boot-1", Version: "1.0.0", Os: "linux", Arch: "amd64",
+		Host: "build-host", Concurrency: 2, Capabilities: []string{},
+	})
+	require.Equal(t, "controller:welcome", readEnvelope().Type)
+
+	send("execution:accepted", workerprotocol.WorkerExecutionAccepted{
+		RunID: "run-1", TaskID: "task-1", AcceptedAtMs: now.Add(time.Second).UnixMilli(),
+	})
+	require.Eventually(t, func() bool {
+		rec, getErr := workerDB.GetWorkerExecution(context.Background(), "worker-1", "run-1")
+		return getErr == nil && rec.Status == "accepted" && rec.AcceptedAt != nil
+	}, time.Second, 10*time.Millisecond)
+
+	send("execution:started", workerprotocol.WorkerExecutionStarted{
+		RunID: "run-1", TaskID: "task-1", StartedAtMs: now.Add(2 * time.Second).UnixMilli(),
+	})
+	require.Eventually(t, func() bool {
+		rec, getErr := workerDB.GetWorkerExecution(context.Background(), "worker-1", "run-1")
+		return getErr == nil && rec.Status == "running" && rec.StartedAt != nil
+	}, time.Second, 10*time.Millisecond)
+
+	send("execution:output", workerprotocol.WorkerExecutionOutput{
+		RunID: "run-1", Sequence: 0, Stream: workerprotocol.StreamStdout, Data: "backup started\n",
+	})
+	ack := readEnvelope()
+	require.Equal(t, "execution:output:ack", ack.Type)
+	var outputAck workerprotocol.WorkerExecutionOutputAck
+	require.NoError(t, json.Unmarshal(ack.Data, &outputAck))
+	require.Equal(t, "run-1", outputAck.RunID)
+	require.EqualValues(t, 0, outputAck.Sequence)
+
+	chunks, err := workerDB.ListWorkerExecutionOutput(context.Background(), "worker-1", "run-1", -1, 10)
+	require.NoError(t, err)
+	require.Equal(t, []storage.WorkerExecutionOutputChunk{{Sequence: 0, Stream: "stdout", Data: "backup started\n"}}, chunks)
+
+	send("execution:completed", workerprotocol.WorkerExecutionCompleted{
+		RunID: "run-1", TaskID: "task-1", FinishedAtMs: now.Add(3 * time.Second).UnixMilli(),
+		Status: workerprotocol.StatusSucceeded, LastOutputSequence: 0,
+	})
+	require.Eventually(t, func() bool {
+		rec, getErr := workerDB.GetWorkerExecution(context.Background(), "worker-1", "run-1")
+		return getErr == nil && rec.Status == "succeeded" && rec.FinishedAt != nil
+	}, time.Second, 10*time.Millisecond)
+}
