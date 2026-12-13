@@ -166,3 +166,83 @@ func TestWorkerExecutionCompletionWaitsForFinalOutput(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "failed", rec.Status)
 }
+
+
+func TestReconcileWorkerExecutionsPreservesSameBootInventory(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+
+	for _, runID := range []string{"still-active", "missing-active", "not-yet-accepted", "output-pending"} {
+		_, _, err := db.CreateDispatchedWorkerExecution(ctx, "worker-1", runID, "task-1", runID, now)
+		require.NoError(t, err)
+	}
+	require.NoError(t, db.AcceptWorkerExecution(ctx, "worker-1", "still-active", "task-1", now))
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "still-active", "task-1", now))
+	require.NoError(t, db.AcceptWorkerExecution(ctx, "worker-1", "missing-active", "task-1", now))
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "missing-active", "task-1", now))
+	require.NoError(t, db.AcceptWorkerExecution(ctx, "worker-1", "output-pending", "task-1", now))
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "output-pending", "task-1", now))
+	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "output-pending", "task-1", "succeeded", now, nil, "", 0))
+
+	changed, err := db.ReconcileWorkerExecutions(ctx, "worker-1",
+		[]WorkerExecutionRecord{{ExecutionID: "still-active", Status: "running"}},
+		false, now.Add(time.Minute))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, changed)
+
+	stillActive, err := db.GetWorkerExecution(ctx, "worker-1", "still-active")
+	require.NoError(t, err)
+	require.Equal(t, "running", stillActive.Status)
+
+	missing, err := db.GetWorkerExecution(ctx, "worker-1", "missing-active")
+	require.NoError(t, err)
+	require.Equal(t, "interrupted", missing.Status)
+	require.Contains(t, missing.Error, "no longer reports")
+
+	notAccepted, err := db.GetWorkerExecution(ctx, "worker-1", "not-yet-accepted")
+	require.NoError(t, err)
+	require.Equal(t, "dispatched", notAccepted.Status)
+
+	outputPending, err := db.GetWorkerExecution(ctx, "worker-1", "output-pending")
+	require.NoError(t, err)
+	require.Equal(t, "completing", outputPending.Status)
+}
+
+func TestReconcileWorkerExecutionsMarksOldBootRunsInterrupted(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+
+	for _, runID := range []string{"accepted-old-boot", "running-old-boot", "dispatched-old-boot", "completed-old-boot"} {
+		_, _, err := db.CreateDispatchedWorkerExecution(ctx, "worker-1", runID, "task-1", runID, now)
+		require.NoError(t, err)
+	}
+	require.NoError(t, db.AcceptWorkerExecution(ctx, "worker-1", "accepted-old-boot", "task-1", now))
+	require.NoError(t, db.AcceptWorkerExecution(ctx, "worker-1", "running-old-boot", "task-1", now))
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "running-old-boot", "task-1", now))
+	require.NoError(t, db.AcceptWorkerExecution(ctx, "worker-1", "completed-old-boot", "task-1", now))
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "completed-old-boot", "task-1", now))
+	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "completed-old-boot", "task-1", "succeeded", now, nil, "", -1))
+
+	changed, err := db.ReconcileWorkerExecutions(ctx, "worker-1", []WorkerExecutionRecord{}, true, now.Add(time.Minute))
+	require.NoError(t, err)
+	require.EqualValues(t, 3, changed)
+
+	for _, runID := range []string{"accepted-old-boot", "running-old-boot", "dispatched-old-boot"} {
+		record, err := db.GetWorkerExecution(ctx, "worker-1", runID)
+		require.NoError(t, err)
+		require.Equal(t, "interrupted", record.Status)
+		require.Contains(t, record.Error, "process restarted")
+		require.Equal(t, "interrupted", record.CompletionStatus)
+	}
+	completed, err := db.GetWorkerExecution(ctx, "worker-1", "completed-old-boot")
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", completed.Status)
+}
