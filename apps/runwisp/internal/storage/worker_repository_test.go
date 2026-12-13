@@ -95,7 +95,7 @@ func TestWorkerRegistrationRejectsInvalidMetadataAndMissingIdentity(t *testing.T
 	now := time.Now()
 	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "missing-credential", "session", "boot", "1", "linux", "amd64", "", 1, nil, now))
 	require.Error(t, db.RegisterWorkerSession(ctx, "missing", "missing-credential", "session", "boot", "1", "linux", "amd64", "", 0, nil, now))
-	require.ErrorIs(t, db.RegisterWorkerSession(ctx, "missing", "session", "boot", "1", "linux", "amd64", "", 1, nil, now), ErrWorkerNotFound)
+	require.ErrorIs(t, db.RegisterWorkerSession(ctx, "missing", "missing-credential", "session", "boot", "1", "linux", "amd64", "", 1, nil, now), ErrWorkerNotFound)
 
 	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
 	err = db.UpdateWorkerHeartbeat(ctx, "worker-1", "credential-1", "not-current", "boot", 0, 1, nil, now)
