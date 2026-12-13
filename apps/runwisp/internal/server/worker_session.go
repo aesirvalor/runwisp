@@ -1,0 +1,317 @@
+// SPDX-FileCopyrightText: PoppyCake, s.r.o.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/oklog/ulid/v2"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/server/auth"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
+)
+
+const (
+	workerSubprotocol       = "runwisp.worker.v1"
+	workerHandshakeTimeout  = 20 * time.Second
+	workerHeartbeatInterval = 15 * time.Second
+	workerHeartbeatTimeout  = 45 * time.Second
+	workerMaxFrameBytes     = 1 << 20
+	workerMaxHandshakeBytes = 64 << 10
+	workerWriteTimeout      = 10 * time.Second
+)
+
+type workerReadResult struct {
+	messageType websocket.MessageType
+	payload     []byte
+	err         error
+}
+
+func offeredWorkerSubprotocol(r *http.Request) bool {
+	for _, protocol := range strings.Split(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
+		if strings.TrimSpace(protocol) == workerSubprotocol {
+			return true
+		}
+	}
+	return false
+}
+
+func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request) {
+	if srv.workerDB == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !offeredWorkerSubprotocol(r) {
+		http.Error(w, "worker WebSocket subprotocol required", http.StatusBadRequest)
+		return
+	}
+	if srv.workerCredentialFailures.refuse(w, r) {
+		return
+	}
+	token := auth.BearerToken(r.Header.Get("Authorization"))
+	if token == "" {
+		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		srv.workerCredentialFailures.fail(w, r)
+		return
+	}
+	credential, err := srv.workerDB.AuthenticateWorkerCredential(r.Context(), token)
+	if err != nil {
+		if errors.Is(err, storage.ErrWorkerCredentialInvalid) {
+			http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+			srv.workerCredentialFailures.fail(w, r)
+			return
+		}
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols:    []string{workerSubprotocol},
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		return
+	}
+	if conn.Subprotocol() != workerSubprotocol {
+		_ = conn.Close(websocket.StatusPolicyViolation, "worker subprotocol negotiation failed")
+		return
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(workerMaxHandshakeBytes)
+
+	handshakeCtx, cancel := context.WithTimeout(r.Context(), workerHandshakeTimeout)
+	defer cancel()
+	messageType, payload, err := conn.Read(handshakeCtx)
+	if err != nil {
+		_ = conn.Close(websocket.StatusPolicyViolation, "worker hello required")
+		return
+	}
+	if messageType != websocket.MessageText {
+		_ = conn.Close(websocket.StatusUnsupportedData, "worker protocol requires text frames")
+		return
+	}
+	var envelope workerprotocol.WorkerEnvelope
+	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.Type != "worker:hello" || len(envelope.Data) == 0 {
+		_ = conn.Close(websocket.StatusPolicyViolation, "invalid worker hello")
+		return
+	}
+	var hello workerprotocol.WorkerHello
+	if err := json.Unmarshal(envelope.Data, &hello); err != nil || !validWorkerHello(hello) {
+		_ = conn.Close(websocket.StatusPolicyViolation, "invalid worker hello payload")
+		return
+	}
+
+	sessionID := ulid.Make().String()
+	now := time.Now().UTC()
+	if err := srv.workerDB.RegisterWorkerSession(
+		r.Context(), credential.WorkerID, sessionID, hello.BootID,
+		hello.Version, hello.Os, hello.Arch, hello.Host,
+		hello.Concurrency, hello.Capabilities, now,
+	); err != nil {
+		if errors.Is(err, storage.ErrWorkerNotFound) {
+			_ = conn.Close(websocket.StatusPolicyViolation, "worker identity no longer exists")
+			return
+		}
+		_ = conn.Close(websocket.StatusInternalError, "worker registration failed")
+		return
+	}
+
+	welcome := workerprotocol.ControllerWelcome{
+		WorkerID: credential.WorkerID, SessionID: sessionID,
+		HeartbeatIntervalMs: int(workerHeartbeatInterval / time.Millisecond),
+		HeartbeatTimeoutMs:  int(workerHeartbeatTimeout / time.Millisecond),
+		MaxFrameBytes:       workerMaxFrameBytes,
+		ServerTimeMs:        time.Now().UnixMilli(),
+	}
+	if err := writeWorkerEnvelope(conn, "controller:welcome", welcome); err != nil {
+		_ = srv.workerDB.DisconnectWorker(context.Background(), credential.WorkerID, sessionID, "welcome_write_failed", time.Now().UTC())
+		return
+	}
+	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, sessionID, hello.BootID)
+}
+
+func validWorkerHello(hello workerprotocol.WorkerHello) bool {
+	if hello.BootID == "" || len(hello.BootID) > 128 ||
+		hello.Version == "" || len(hello.Version) > 64 ||
+		hello.Os == "" || len(hello.Os) > 32 ||
+		hello.Arch == "" || len(hello.Arch) > 32 ||
+		len(hello.Host) > 255 || hello.Concurrency < 1 || hello.Concurrency > 1024 ||
+		len(hello.Capabilities) > 128 {
+		return false
+	}
+	for _, capability := range hello.Capabilities {
+		if capability == "" || len(capability) > 128 {
+			return false
+		}
+	}
+	return true
+}
+
+func writeWorkerEnvelope(conn *websocket.Conn, messageType string, data any) error {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	frame, err := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: payload})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), workerWriteTimeout)
+	defer cancel()
+	return conn.Write(ctx, websocket.MessageText, frame)
+}
+
+func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, sessionID, bootID string) {
+	reason := "disconnected"
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.workerDB.DisconnectWorker(ctx, workerID, sessionID, reason, time.Now().UTC())
+	}()
+
+	conn.SetReadLimit(workerMaxFrameBytes)
+	reads := make(chan workerReadResult, 1)
+	readerStop := make(chan struct{})
+	go func() {
+		for {
+			messageType, payload, err := conn.Read(context.Background())
+			select {
+			case reads <- workerReadResult{messageType: messageType, payload: payload, err: err}:
+			case <-readerStop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	defer close(readerStop)
+
+	ticker := time.NewTicker(workerHeartbeatInterval)
+	defer ticker.Stop()
+	watchdog := time.NewTimer(workerHeartbeatTimeout)
+	defer watchdog.Stop()
+
+	for {
+		select {
+		case <-parent.Done():
+			reason = "request_cancelled"
+			_ = writeWorkerEnvelope(conn, "controller:goodbye", workerprotocol.ControllerGoodbye{
+				Code: "shutdown", Message: "controller is shutting down", Retry: true,
+			})
+			return
+		case <-srv.shutdownCtx.Done():
+			reason = "controller_shutdown"
+			_ = writeWorkerEnvelope(conn, "controller:goodbye", workerprotocol.ControllerGoodbye{
+				Code: "shutdown", Message: "controller is shutting down", Retry: true,
+			})
+			return
+		case <-ticker.C:
+			ping := workerprotocol.ControllerPing{Nonce: ulid.Make().String(), SentAtMs: time.Now().UnixMilli()}
+			if err := writeWorkerEnvelope(conn, "controller:ping", ping); err != nil {
+				reason = "write_failed"
+				return
+			}
+		case <-watchdog.C:
+			reason = "heartbeat_timeout"
+			_, _ = srv.workerDB.MarkWorkerOfflineIfHeartbeatExpired(
+				context.Background(), workerID, sessionID,
+				time.Now().UTC().Add(-workerHeartbeatTimeout), time.Now().UTC(),
+			)
+			return
+		case result := <-reads:
+			if result.err != nil {
+				reason = "connection_closed"
+				return
+			}
+			if result.messageType != websocket.MessageText {
+				reason = "invalid_frame_type"
+				return
+			}
+			var envelope workerprotocol.WorkerEnvelope
+			if err := json.Unmarshal(result.payload, &envelope); err != nil {
+				reason = "invalid_envelope"
+				return
+			}
+			switch envelope.Type {
+			case "worker:heartbeat":
+				var heartbeat workerprotocol.WorkerHeartbeat
+				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &heartbeat) != nil || !validWorkerHeartbeat(heartbeat, bootID) {
+					reason = "invalid_heartbeat"
+					return
+				}
+				active := make([]storage.WorkerExecutionRecord, 0, len(heartbeat.ActiveExecutions))
+				for _, execution := range heartbeat.ActiveExecutions {
+					active = append(active, storage.WorkerExecutionRecord{ExecutionID: execution.ExecutionID, Status: execution.Status})
+				}
+				if err := srv.workerDB.UpdateWorkerHeartbeat(
+					parent, workerID, sessionID, bootID,
+					heartbeat.ActiveCount, heartbeat.Capacity, active, time.Now().UTC(),
+				); err != nil {
+					reason = "stale_session"
+					return
+				}
+				if !watchdog.Stop() {
+					select { case <-watchdog.C: default: }
+				}
+				watchdog.Reset(workerHeartbeatTimeout)
+			case "worker:pong":
+				var pong workerprotocol.WorkerPong
+				if len(envelope.Data) == 0 || json.Unmarshal(envelope.Data, &pong) != nil || pong.Nonce == "" {
+					reason = "invalid_pong"
+					return
+				}
+			case "worker:goodbye":
+				var goodbye workerprotocol.WorkerGoodbye
+				if len(envelope.Data) > 0 {
+					if err := json.Unmarshal(envelope.Data, &goodbye); err != nil {
+						reason = "invalid_goodbye"
+						return
+					}
+				}
+				reason = goodbye.Reason
+				if reason == "" {
+					reason = "worker_goodbye"
+				}
+				_ = conn.Close(websocket.StatusNormalClosure, "worker disconnected")
+				return
+			default:
+				reason = fmt.Sprintf("unexpected_message:%s", envelope.Type)
+				return
+			}
+		}
+	}
+}
+
+func validWorkerHeartbeat(heartbeat workerprotocol.WorkerHeartbeat, bootID string) bool {
+	if heartbeat.BootID != bootID || heartbeat.SentAtMs <= 0 ||
+		heartbeat.ActiveCount < 0 || heartbeat.ActiveCount > 1024 ||
+		heartbeat.Capacity < 1 || heartbeat.Capacity > 1024 ||
+		heartbeat.ActiveCount > heartbeat.Capacity ||
+		len(heartbeat.ActiveExecutions) > 1024 ||
+		heartbeat.ActiveCount != len(heartbeat.ActiveExecutions) {
+		return false
+	}
+	seen := make(map[string]struct{}, len(heartbeat.ActiveExecutions))
+	for _, execution := range heartbeat.ActiveExecutions {
+		if execution.ExecutionID == "" || len(execution.ExecutionID) > 128 ||
+			execution.Status == "" || len(execution.Status) > 32 {
+			return false
+		}
+		if _, exists := seen[execution.ExecutionID]; exists {
+			return false
+		}
+		seen[execution.ExecutionID] = struct{}{}
+	}
+	return true
+}
+
+var _ = errors.Is
