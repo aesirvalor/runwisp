@@ -177,14 +177,18 @@ func (c *Connection) Close() error {
 }
 
 func buildHello(cfg Config) (workerprotocol.WorkerHello, error) {
-	bootIDBytes := make([]byte, 16)
-	if _, err := rand.Read(bootIDBytes); err != nil {
-		return workerprotocol.WorkerHello{}, err
+	bootID := cfg.BootID
+	if bootID == "" {
+		var err error
+		bootID, err = newBootID()
+		if err != nil {
+			return workerprotocol.WorkerHello{}, err
+		}
 	}
 	host, _ := os.Hostname()
 	return workerprotocol.WorkerHello{
 		WorkerID:     cfg.WorkerID,
-		BootID:       hex.EncodeToString(bootIDBytes),
+		BootID:       bootID,
 		Version:      cfg.Version,
 		Os:           runtime.GOOS,
 		Arch:         runtime.GOARCH,
@@ -192,4 +196,12 @@ func buildHello(cfg Config) (workerprotocol.WorkerHello, error) {
 		Concurrency:  cfg.Concurrency,
 		Capabilities: []string{},
 	}, nil
+}
+
+func newBootID() (string, error) {
+	bootIDBytes := make([]byte, 16)
+	if _, err := rand.Read(bootIDBytes); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(bootIDBytes), nil
 }
