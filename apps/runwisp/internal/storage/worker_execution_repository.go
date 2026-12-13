@@ -274,7 +274,8 @@ func (db *SQLiteDatabase) CompleteWorkerExecution(ctx context.Context, workerID,
 	}
 	if currentStatus == "dispatched" {
 		return ErrWorkerExecutionState
-	}\n\tif isWorkerExecutionTerminal(currentStatus) {
+	}
+	if isWorkerExecutionTerminal(currentStatus) {
 		if existingCompletion == status && existingFinal == lastOutputSequence {
 			return nil
 		}
@@ -318,7 +319,7 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 		rejection_code, completion_last_output_sequence FROM worker_executions WHERE worker_id=? AND run_id=?`, workerID, runID).
 		Scan(&rec.RunID, &rec.WorkerID, &rec.TaskID, &rec.TaskName, &rec.Status, &dispatched, &accepted,
 			&started, &finished, &exit, &rec.Error, &rec.LastOutputSequence, &rec.CompletionStatus,
-			&rec.CompletionLastOutputSequence)
+			&rec.RejectionCode, &rec.CompletionLastOutputSequence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrWorkerExecutionNotFound
 	}
