@@ -230,43 +230,48 @@ func (m *Manager) execute(ctx context.Context, conn *Connection, dispatch worker
 	var waitErr error
 	status := RunStatusFailed
 	message := ""
-	select {
-	case waitErr = <-waitDone:
-		if waitErr == nil {
-			status = RunStatusSucceeded
-		} else {
-			var exitErr *exec.ExitError
-			if errors.As(waitErr, &exitErr) {
-				code := exitErr.ExitCode()
-				message = fmt.Sprintf("bash exited with status %d", code)
+	finished := false
+	for !finished {
+		select {
+		case waitErr = <-waitDone:
+			if waitErr == nil {
+				status = RunStatusSucceeded
 			} else {
-				message = waitErr.Error()
+				var exitErr *exec.ExitError
+				if errors.As(waitErr, &exitErr) {
+					message = fmt.Sprintf("bash exited with status %d", exitErr.ExitCode())
+				} else {
+					message = waitErr.Error()
+				}
 			}
-		}
-	case <-timer.C:
-		status = RunStatusTimedOut
-		message = string(deadline.reason)
-		killProcessTree(command)
-		waitErr = <-waitDone
-	case <-ctx.Done():
-		status = RunStatusCancelled
-		message = "worker is shutting down or execution was cancelled"
-		killProcessTree(command)
-		waitErr = <-waitDone
-	case readErr := <-outputErr:
-		if readErr != nil {
-			status = RunStatusFailed
-			message = fmt.Sprintf("persist execution output: %v", readErr)
+			finished = true
+		case <-timer.C:
+			status = RunStatusTimedOut
+			message = string(deadline.reason)
 			killProcessTree(command)
 			waitErr = <-waitDone
+			finished = true
+		case <-ctx.Done():
+			status = RunStatusCancelled
+			message = "worker is shutting down or execution was cancelled"
+			killProcessTree(command)
+			waitErr = <-waitDone
+			finished = true
+		case readErr := <-outputErr:
+			if readErr != nil {
+				status = RunStatusFailed
+				message = fmt.Sprintf("persist execution output: %v", readErr)
+				killProcessTree(command)
+				waitErr = <-waitDone
+				finished = true
+			}
 		}
 	}
 	readers.Wait()
-	close(outputErr)
-	for readErr := range outputErr {
-		if readErr != nil && message == "" {
-			message = fmt.Sprintf("persist execution output: %v", readErr)
+	for i := 0; i < 2; i++ {
+		if readErr := <-outputErr; readErr != nil && message == "" {
 			status = RunStatusFailed
+			message = fmt.Sprintf("persist execution output: %v", readErr)
 		}
 	}
 
