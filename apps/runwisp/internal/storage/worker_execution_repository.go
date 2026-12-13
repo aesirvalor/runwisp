@@ -289,7 +289,11 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 	if err != nil {
 		return nil, err
 	}
-	rec.DispatchedAt = time.UnixMilli(dispatched.Int64).UTC()\n\tif accepted.Valid {\n\t\tt := time.UnixMilli(accepted.Int64).UTC()\n\t\trec.AcceptedAt = &t\n\t}
+	rec.DispatchedAt = time.UnixMilli(dispatched.Int64).UTC()
+	if accepted.Valid {
+		t := time.UnixMilli(accepted.Int64).UTC()
+		rec.AcceptedAt = &t
+	}
 	if started.Valid {
 		t := time.UnixMilli(started.Int64).UTC()
 		rec.StartedAt = &t
