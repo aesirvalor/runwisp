@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -31,6 +32,7 @@ type Connection struct {
 	Welcome     workerprotocol.ControllerWelcome
 	BootID      string
 	Concurrency int
+	writeMu     sync.Mutex
 }
 
 // Connect opens the authenticated WebSocket and completes the initial
@@ -129,6 +131,21 @@ func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connect
 	default:
 		return closeOnError(fmt.Errorf("unexpected controller handshake message %q", envelope.Type))
 	}
+}
+
+// writeEnvelope serializes all application writes on the WebSocket.
+func (c *Connection) writeEnvelope(ctx context.Context, messageType string, payload any) error {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("encode %s payload: %w", messageType, err)
+	}
+	frame, err := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: data})
+	if err != nil {
+		return fmt.Errorf("encode %s envelope: %w", messageType, err)
+	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.Conn.Write(ctx, websocket.MessageText, frame)
 }
 
 // Close closes the WebSocket session.
