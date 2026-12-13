@@ -107,3 +107,72 @@ func TestWorkerEnvelopePayloadRoundTrip(t *testing.T) {
 		t.Fatalf("decoded WorkerHello payload = %#v", payload)
 	}
 }
+
+func TestWorkerExecutionProtocolRoundTrips(t *testing.T) {
+	workingDirectory := "/srv/backups"
+	timeout := 30_000
+	exitCode := 0
+	errorMessage := "example error"
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "run-20261212-001",
+		TaskID: "task-db-backup",
+		TaskName: "Database Backup",
+		Script: "pg_dump app > backup.sql",
+		WorkingDirectory: &workingDirectory,
+		TimeoutMs: &timeout,
+	}
+	roundTripJSON(t, dispatch)
+
+	accepted := workerprotocol.WorkerExecutionAccepted{
+		RunID: dispatch.RunID,
+		TaskID: dispatch.TaskID,
+		AcceptedAtMs: 1_765_000_000_000,
+	}
+	roundTripJSON(t, accepted)
+
+	rejected := workerprotocol.WorkerExecutionRejected{
+		RunID: dispatch.RunID,
+		TaskID: dispatch.TaskID,
+		Code: "capacity_exceeded",
+		Message: "worker has no available execution slot",
+	}
+	roundTripJSON(t, rejected)
+
+	started := workerprotocol.WorkerExecutionStarted{
+		RunID: dispatch.RunID,
+		TaskID: dispatch.TaskID,
+		StartedAtMs: 1_765_000_000_100,
+	}
+	roundTripJSON(t, started)
+
+	output := workerprotocol.WorkerExecutionOutput{
+		RunID: dispatch.RunID,
+		Sequence: 0,
+		Stream: workerprotocol.StreamStdout,
+		Data: "backup started\n",
+	}
+	roundTripJSON(t, output)
+
+	ack := workerprotocol.WorkerExecutionOutputAck{
+		RunID: dispatch.RunID,
+		Sequence: 0,
+	}
+	roundTripJSON(t, ack)
+
+	cancel := workerprotocol.WorkerExecutionCancel{
+		RunID: dispatch.RunID,
+		Reason: &errorMessage,
+	}
+	roundTripJSON(t, cancel)
+
+	completed := workerprotocol.WorkerExecutionCompleted{
+		RunID: dispatch.RunID,
+		TaskID: dispatch.TaskID,
+		FinishedAtMs: 1_765_000_030_000,
+		Status: workerprotocol.StatusSucceeded,
+		ExitCode: &exitCode,
+		LastOutputSequence: 0,
+	}
+	roundTripJSON(t, completed)
+}
