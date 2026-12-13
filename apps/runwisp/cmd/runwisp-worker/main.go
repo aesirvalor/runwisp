@@ -20,8 +20,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "runwisp-worker: %v\n", err)
 		os.Exit(1)
 	}
-	if cfg.Credential == "" {
-		fmt.Fprintln(os.Stderr, "runwisp-worker: RUNWISP_WORKER_TOKEN is required")
+	if cfg.Credential == "" || cfg.WorkerID == "" {
+		fmt.Fprintln(os.Stderr, "runwisp-worker: RUNWISP_WORKER_ID and RUNWISP_WORKER_TOKEN are required")
 		os.Exit(1)
 	}
 
