@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -129,6 +130,9 @@ func (srv *Server) humaCreateWorker(ctx context.Context, input *WorkerCreateInpu
 }
 
 func (srv *Server) humaListWorkers(ctx context.Context, _ *struct{}) (*WorkersOutput, error) {
+	if err := srv.workerManagementAllowed(ctx); err != nil {
+		return nil, err
+	}
 	records, err := srv.workerDB.ListWorkers(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list workers", err)
