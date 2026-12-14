@@ -41,13 +41,16 @@ func (srv *Server) restoreWorkerExecutionSchedules(ctx context.Context) error {
 // scheduleWorkerExecutionDefinition replaces the cron registration for one
 // definition. It is also the hook used by the management API after mutations.
 func (srv *Server) scheduleWorkerExecutionDefinition(definition storage.WorkerExecutionDefinition) error {
+	if !definition.Enabled {
+		if srv.scheduler != nil {
+			srv.scheduler.RemoveExternalSchedule(definition.ID)
+		}
+		return nil
+	}
 	if srv.scheduler == nil {
 		return fmt.Errorf("scheduler is not active")
 	}
 	srv.scheduler.RemoveExternalSchedule(definition.ID)
-	if !definition.Enabled {
-		return nil
-	}
 	captured := definition
 	return srv.scheduler.AddExternalSchedule(definition.ID, definition.Cron, func() {
 		srv.dispatchScheduledWorkerExecution(captured)
