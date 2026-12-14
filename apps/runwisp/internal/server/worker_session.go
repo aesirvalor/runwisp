@@ -334,6 +334,19 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_start_persistence_failed"
 					return
 				}
+			case "execution:heartbeat":
+				var heartbeat workerprotocol.WorkerExecutionHeartbeat
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &heartbeat) != nil ||
+					!validWorkerRunID(heartbeat.RunID) || heartbeat.SentAtMs <= 0 {
+					reason = "invalid_execution_heartbeat"
+					return
+				}
+				if err := srv.workerDB.UpdateWorkerExecutionHeartbeat(
+					parent, workerID, heartbeat.RunID, time.UnixMilli(heartbeat.SentAtMs).UTC(),
+				); err != nil {
+					reason = "execution_heartbeat_persistence_failed"
+					return
+				}
 			case "execution:output":
 				var output workerprotocol.WorkerExecutionOutput
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &output) != nil ||
