@@ -57,6 +57,8 @@ export const workerToControllerSchemas = {
   "worker:hello": z.object({ "workerId": z.string(), "bootId": z.string(), "version": z.string(), "os": z.string(), "arch": z.string(), "host": z.string().optional(), "concurrency": z.number().int().min(1).max(1024), "capabilities": z.array(z.string()) }),
   "worker:heartbeat": z.object({ "bootId": z.string(), "sentAtMs": z.number().int().min(1), "activeCount": z.number().int().nonnegative().max(1024), "capacity": z.number().int().min(1).max(1024), "activeExecutions": z.array(z.object({ "executionId": z.string(), "status": z.string() })) }),
   "worker:pong": z.object({ "nonce": z.string(), "sentAtMs": z.number().int().min(1) }),
+  "worker:session:ready": z.object({ "bootId": z.string(), "sentAtMs": z.number().int().min(1), "activeCount": z.number().int().nonnegative().max(1024), "capacity": z.number().int().min(1).max(1024), "activeExecutions": z.array(z.object({ "executionId": z.string(), "status": z.string() })) }),
+  "execution:heartbeat": z.object({ "runId": z.string(), "sentAtMs": z.number().int().min(1) }),
   "worker:goodbye": z.object({ "reason": z.string() }),
   "execution:accepted": z.object({ "runId": z.string(), "taskId": z.string(), "acceptedAtMs": z.number().int().min(1) }),
   "execution:rejected": z.object({ "runId": z.string(), "taskId": z.string(), "code": z.string(), "message": z.string() }),
@@ -70,7 +72,7 @@ export const controllerToWorkerSchemas = {
   "controller:welcome": z.object({ "workerId": z.string(), "sessionId": z.string(), "heartbeatIntervalMs": z.number().int().min(1000).max(300000), "heartbeatTimeoutMs": z.number().int().min(3000).max(900000), "maxFrameBytes": z.number().int().min(1024).max(16777216), "serverTimeMs": z.number().int().min(1) }),
   "controller:ping": z.object({ "nonce": z.string(), "sentAtMs": z.number().int().min(1) }),
   "controller:goodbye": z.object({ "code": z.string(), "message": z.string().optional(), "retry": z.boolean(), "retryAfterMs": z.number().int().nonnegative().max(3600000).optional() }),
-  "execution:dispatch": z.object({ "runId": z.string(), "taskId": z.string(), "taskName": z.string(), "script": z.string(), "workingDirectory": z.string().optional(), "timeoutMs": z.number().int().min(1).max(604800000).optional() }),
+  "execution:dispatch": z.object({ "runId": z.string(), "taskId": z.string(), "taskName": z.string(), "script": z.string(), "workingDirectory": z.string().optional(), "timeoutMs": z.number().int().min(1).max(604800000).optional(), "heartbeatIntervalMs": z.number().int().min(1000).max(300000).optional() }),
   "execution:cancel": z.object({ "runId": z.string(), "reason": z.string().optional() }),
   "execution:output:ack": z.object({ "runId": z.string(), "sequence": z.number().int().nonnegative() }),
   "execution:completed:ack": z.object({ "runId": z.string(), "taskId": z.string() })
