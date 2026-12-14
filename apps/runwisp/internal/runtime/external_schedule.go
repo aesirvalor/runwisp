@@ -11,6 +11,7 @@ import (
 
 	cron "github.com/netresearch/go-cron"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/crashguard"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/cronspec"
 )
 
 // externalSchedule is a controller-owned schedule that shares the daemon's
