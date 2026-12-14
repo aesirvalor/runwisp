@@ -46,6 +46,9 @@ type workerReadResult struct {
 
 func (srv *Server) setWorkerSession(workerID, sessionID string, conn *websocket.Conn) {
 	srv.workerSessionsMu.Lock()
+	if srv.workerSessions == nil {
+		srv.workerSessions = make(map[string]*workerSessionConn)
+	}
 	srv.workerSessions[workerID] = &workerSessionConn{sessionID: sessionID, conn: conn}
 	srv.workerSessionsMu.Unlock()
 }
