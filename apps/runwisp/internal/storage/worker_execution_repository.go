@@ -308,6 +308,36 @@ func (db *SQLiteDatabase) CompleteWorkerExecution(ctx context.Context, workerID,
 	return tx.Commit()
 }
 
+// UpdateWorkerExecutionHeartbeat records progress from the execution supervisor.
+// Late heartbeats after a terminal transition are harmless and do not move state.
+func (db *SQLiteDatabase) UpdateWorkerExecutionHeartbeat(ctx context.Context, workerID, runID string, sentAt time.Time) error {
+	if workerID == "" || runID == "" || sentAt.IsZero() {
+		return fmt.Errorf("worker ID, run ID, and heartbeat timestamp are required")
+	}
+	result, err := db.db.ExecContext(ctx, `UPDATE worker_executions
+		SET last_heartbeat_at_ms=?, updated_at_ms=?
+		WHERE worker_id=? AND run_id=? AND status='running'`,
+		sentAt.UTC().UnixMilli(), time.Now().UTC().UnixMilli(), workerID, runID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	rec, err := db.GetWorkerExecution(ctx, workerID, runID)
+	if err != nil {
+		return err
+	}
+	if isWorkerExecutionTerminal(rec.Status) || rec.Status == "completing" {
+		return nil
+	}
+	return ErrWorkerExecutionState
+}
+
 // GetWorkerExecution returns one execution belonging to the specified Worker.
 func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error) {
 	var rec WorkerExecution
