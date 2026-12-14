@@ -31,6 +31,7 @@ type WorkerExecution struct {
 	DispatchedAt                time.Time
 	AcceptedAt                  *time.Time
 	StartedAt                   *time.Time
+	LastHeartbeatAt             *time.Time
 	FinishedAt                  *time.Time
 	ExitCode                    *int
 	Error                       string
@@ -338,17 +339,37 @@ func (db *SQLiteDatabase) UpdateWorkerExecutionHeartbeat(ctx context.Context, wo
 	return ErrWorkerExecutionState
 }
 
+// UpdateWorkerExecutionHeartbeat records progress from the execution supervisor.
+// Late heartbeats after a terminal transition are harmless and do not move state.
+func (db *SQLiteDatabase) UpdateWorkerExecutionHeartbeat(ctx context.Context, workerID, runID string, sentAt time.Time) error {
+	if workerID == "" || runID == "" || sentAt.IsZero() {
+		return fmt.Errorf("worker ID, run ID, and heartbeat timestamp are required")
+	}
+	result, err := db.db.ExecContext(ctx, `UPDATE worker_executions
+		SET last_heartbeat_at_ms=?, updated_at_ms=?
+		WHERE worker_id=? AND run_id=? AND status='running'`,
+		sentAt.UTC().UnixMilli(), time.Now().UTC().UnixMilli(), workerID, runID)
+	if err != nil { return err }
+	n, err := result.RowsAffected()
+	if err != nil { return err }
+	if n > 0 { return nil }
+	rec, err := db.GetWorkerExecution(ctx, workerID, runID)
+	if err != nil { return err }
+	if isWorkerExecutionTerminal(rec.Status) || rec.Status == "completing" { return nil }
+	return ErrWorkerExecutionState
+}
+
 // GetWorkerExecution returns one execution belonging to the specified Worker.
 func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error) {
 	var rec WorkerExecution
 	var dispatched, accepted sql.NullInt64
-	var started, finished sql.NullInt64
+	var started, heartbeat, finished sql.NullInt64
 	var exit sql.NullInt64
 	err := db.db.QueryRowContext(ctx, `SELECT run_id, worker_id, task_id, task_name, status, dispatched_at_ms, accepted_at_ms,
-		started_at_ms, finished_at_ms, exit_code, error, last_output_sequence, completion_status,
+		started_at_ms, last_heartbeat_at_ms, finished_at_ms, exit_code, error, last_output_sequence, completion_status,
 		rejection_code, completion_last_output_sequence FROM worker_executions WHERE worker_id=? AND run_id=?`, workerID, runID).
 		Scan(&rec.RunID, &rec.WorkerID, &rec.TaskID, &rec.TaskName, &rec.Status, &dispatched, &accepted,
-			&started, &finished, &exit, &rec.Error, &rec.LastOutputSequence, &rec.CompletionStatus,
+			&started, &heartbeat, &finished, &exit, &rec.Error, &rec.LastOutputSequence, &rec.CompletionStatus,
 			&rec.RejectionCode, &rec.CompletionLastOutputSequence)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrWorkerExecutionNotFound
@@ -364,6 +385,10 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 	if started.Valid {
 		t := time.UnixMilli(started.Int64).UTC()
 		rec.StartedAt = &t
+	}
+	if heartbeat.Valid {
+		t := time.UnixMilli(heartbeat.Int64).UTC()
+		rec.LastHeartbeatAt = &t
 	}
 	if finished.Valid {
 		t := time.UnixMilli(finished.Int64).UTC()
