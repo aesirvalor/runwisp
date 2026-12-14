@@ -292,6 +292,15 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				return
 			}
 		case <-executionTimeoutTicker.C:
+			// The six-hour execution timeout is only meaningful while this
+			// exact Worker session is still responsive.
+			pingCtx, cancelPing := context.WithTimeout(parent, workerWriteTimeout)
+			pingErr := conn.Ping(pingCtx)
+			cancelPing()
+			if pingErr != nil {
+				reason = "transport_ping_failed"
+				return
+			}
 			now := time.Now().UTC()
 			failed, err := srv.workerDB.FailStaleWorkerExecutions(
 				parent, workerID, sessionID, now.Add(-workerExecutionHeartbeatTimeout), now,
