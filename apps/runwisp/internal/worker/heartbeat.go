@@ -74,11 +74,6 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		}
 	}()
 
-	// Send an initial inventory immediately after registration.
-	if err := c.sendHeartbeat(ctx, inventory()); err != nil {
-		_ = c.Close()
-		return fmt.Errorf("send initial worker heartbeat: %w", err)
-	}
 	if c.Manager != nil {
 		if err := c.Manager.ReplayPendingOutput(ctx, c); err != nil {
 			_ = c.Close()
@@ -120,22 +115,8 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 				_ = c.Close()
 				return err
 			}
+		}
 	}
-}
-
-func (c *Connection) sendHeartbeat(ctx context.Context, active []workerprotocol.WorkerExecutionRef) error {
-	if active == nil {
-		active = []workerprotocol.WorkerExecutionRef{}
-	}
-	now := time.Now().UnixMilli()
-	heartbeat := workerprotocol.WorkerHeartbeat{
-		BootID:           c.BootID,
-		SentAtMs:         now,
-		ActiveCount:      len(active),
-		Capacity:         c.Concurrency,
-		ActiveExecutions: active,
-	}
-	return c.writeEnvelope(ctx, "worker:heartbeat", heartbeat)
 }
 
 func (c *Connection) sendSessionReady(ctx context.Context, active []workerprotocol.WorkerExecutionRef) error {
