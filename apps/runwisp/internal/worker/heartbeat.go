@@ -74,6 +74,13 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		}
 	}()
 
+	transportPingInterval := time.Duration(c.Welcome.HeartbeatIntervalMs) * time.Millisecond
+	if transportPingInterval <= 0 {
+		transportPingInterval = 15 * time.Second
+	}
+	transportPingTicker := time.NewTicker(transportPingInterval)
+	defer transportPingTicker.Stop()
+
 	if c.Manager != nil {
 		if err := c.Manager.ReplayPendingOutput(ctx, c); err != nil {
 			_ = c.Close()
