@@ -135,14 +135,14 @@ func TestWorkerWebSocketRegistrationAndHeartbeat(t *testing.T) {
 	require.Equal(t, "worker-1", welcome.WorkerID)
 	require.NotEmpty(t, welcome.SessionID)
 
-	heartbeat, err := json.Marshal(workerprotocol.WorkerHeartbeat{
+	ready, err := json.Marshal(workerprotocol.WorkerSessionReady{
 		BootID: "boot-1", SentAtMs: time.Now().UnixMilli(), ActiveCount: 1,
 		Capacity: 2, ActiveExecutions: []workerprotocol.WorkerExecutionRef{
 			{ExecutionID: "exec-1", Status: "running"},
 		},
 	})
 	require.NoError(t, err)
-	frame, err = json.Marshal(workerprotocol.WorkerEnvelope{Type: "worker:heartbeat", Data: heartbeat})
+	frame, err = json.Marshal(workerprotocol.WorkerEnvelope{Type: "worker:session:ready", Data: ready})
 	require.NoError(t, err)
 	require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
 
@@ -153,33 +153,9 @@ func TestWorkerWebSocketRegistrationAndHeartbeat(t *testing.T) {
 			len(worker.ActiveExecutions) == 1 && worker.ActiveExecutions[0].ExecutionID == "exec-1"
 	}, time.Second, 10*time.Millisecond)
 
-	// Revoking the credential invalidates the active session on its next heartbeat.
-	require.NoError(t, workerDB.RevokeWorkerCredential(context.Background(), "worker-1", "credential-1", time.Now().UTC()))
-	heartbeat, err = json.Marshal(workerprotocol.WorkerHeartbeat{
-		BootID: "boot-1", SentAtMs: time.Now().UnixMilli(), ActiveCount: 1,
-		Capacity: 2, ActiveExecutions: []workerprotocol.WorkerExecutionRef{
-			{ExecutionID: "exec-1", Status: "running"},
-		},
-	})
-	require.NoError(t, err)
-	frame, err = json.Marshal(workerprotocol.WorkerEnvelope{Type: "worker:heartbeat", Data: heartbeat})
-	require.NoError(t, err)
-	require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
-	_, payload, err = conn.Read(ctx)
-	require.NoError(t, err)
-	var goodbyeEnvelope workerprotocol.WorkerEnvelope
-	require.NoError(t, json.Unmarshal(payload, &goodbyeEnvelope))
-	require.Equal(t, "controller:goodbye", goodbyeEnvelope.Type)
-	var goodbye workerprotocol.ControllerGoodbye
-	require.NoError(t, json.Unmarshal(goodbyeEnvelope.Data, &goodbye))
-	require.False(t, goodbye.Retry)
-	require.Equal(t, "credential_revoked", goodbye.Code)
-	// Read the close frame so the WebSocket close handshake completes.
-	_, _, _ = conn.Read(ctx)
-	require.Eventually(t, func() bool {
-		worker, err := workerDB.GetWorker(context.Background(), "worker-1")
-		return err == nil && worker.Status == "offline" && worker.DisconnectReason == "credential_revoked"
-	}, time.Second, 10*time.Millisecond)
+	// Session inventory is sent once, after the Worker has replayed its durable
+	// execution lifecycle and output outboxes. Transport liveness is maintained
+	// independently with WebSocket Ping/Pong frames.
 }
 
 
@@ -446,16 +422,13 @@ func TestWorkerReconnectWithNewBootMarksUnreportedExecutionsInterrupted(t *testi
 	require.NoError(t, json.Unmarshal(payload, &welcome))
 	require.Equal(t, "controller:welcome", welcome.Type)
 
-	heartbeat := workerprotocol.WorkerHeartbeat{
+	ready := workerprotocol.WorkerSessionReady{
 		BootID: "boot-new", SentAtMs: time.Now().UnixMilli(),
 		ActiveCount: 0, Capacity: 2, ActiveExecutions: []workerprotocol.WorkerExecutionRef{},
 	}
-	send("worker:heartbeat", heartbeat)
-	recordBeforeBarrier, err := workerDB.GetWorkerExecution(ctx, "worker-1", "run-old-boot")
-	require.NoError(t, err)
-	require.Equal(t, "running", recordBeforeBarrier.Status, "first heartbeat must not reconcile before outbox replay")
-
-	send("worker:heartbeat", heartbeat)
+	// The Worker sends this one-time inventory only after replaying its durable
+	// outboxes. The Controller reconciles old-boot runs at this barrier.
+	send("worker:session:ready", ready)
 	require.Eventually(t, func() bool {
 		record, getErr := workerDB.GetWorkerExecution(ctx, "worker-1", "run-old-boot")
 		return getErr == nil && record.Status == "interrupted"
