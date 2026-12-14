@@ -128,11 +128,15 @@ info:
     or invalid state transitions. Worker credentials authorize execution on
     that worker and must be treated as privileged secrets.
 
-    Worker and controller heartbeat messages are independent of the Station
-    protocol's ping/pong messages. A missed heartbeat marks the worker
-    offline. A WebSocket disconnect alone does not prove that an executing
-    child process stopped; the controller reconciles active executions using
-    the worker's bootId and durable inventory when it reconnects.
+    Worker transport liveness uses WebSocket Ping/Pong control frames. The
+    worker initiates periodic pings and reconnects when a pong is not received
+    before its transport timeout. The legacy worker:heartbeat and
+    controller:ping/worker:pong application messages remain accepted for v1
+    compatibility but are no longer used by current workers/controllers.
+    Execution supervisors send execution:heartbeat independently of transport
+    liveness. A WebSocket disconnect alone does not prove that an executing
+    child process stopped; the controller reconciles active executions after
+    the worker completes its reconnect replay barrier.
 
     ## Envelope
 
@@ -328,6 +332,8 @@ channels:
           - $ref: "#/components/messages/workerHello"
           - $ref: "#/components/messages/workerHeartbeat"
           - $ref: "#/components/messages/workerPong"
+          - $ref: "#/components/messages/workerSessionReady"
+          - $ref: "#/components/messages/workerExecutionHeartbeat"
           - $ref: "#/components/messages/workerGoodbye"
           - $ref: "#/components/messages/workerExecutionAccepted"
           - $ref: "#/components/messages/workerExecutionRejected"
@@ -361,15 +367,23 @@ components:
       payload: { $ref: "#/components/schemas/ControllerWelcome" }
     workerHeartbeat:
       name: worker:heartbeat
-      summary: Worker -> controller. Liveness, capacity, and active execution inventory.
+      summary: Deprecated v1 compatibility message; current workers use worker:session:ready for one-time inventory.
       payload: { $ref: "#/components/schemas/WorkerHeartbeat" }
+    workerSessionReady:
+      name: worker:session:ready
+      summary: Worker -> controller. One-time active inventory after reconnect replay; controller reconciles only after this barrier.
+      payload: { $ref: "#/components/schemas/WorkerSessionReady" }
+    workerExecutionHeartbeat:
+      name: execution:heartbeat
+      summary: Worker -> controller. Confirms that one execution supervisor is still managing its run, even when the process is silent.
+      payload: { $ref: "#/components/schemas/WorkerExecutionHeartbeat" }
     controllerPing:
       name: controller:ping
-      summary: Controller -> worker. Heartbeat challenge.
+      summary: Deprecated v1 compatibility message; current sessions use WebSocket Ping/Pong control frames.
       payload: { $ref: "#/components/schemas/ControllerPing" }
     workerPong:
       name: worker:pong
-      summary: Worker -> controller. Heartbeat response.
+      summary: Deprecated v1 compatibility message; current sessions use WebSocket Ping/Pong control frames.
       payload: { $ref: "#/components/schemas/WorkerPong" }
     workerGoodbye:
       name: worker:goodbye
@@ -601,25 +615,19 @@ components:
       properties:
         workerId: { type: string, minLength: 1, maxLength: 128 }
         sessionId: { type: string, minLength: 1, maxLength: 128 }
-        heartbeatIntervalMs: { type: integer, minimum: 1000, maximum: 300000 }
-        heartbeatTimeoutMs: { type: integer, minimum: 3000, maximum: 900000 }
+        heartbeatIntervalMs: { type: integer, minimum: 1000, maximum: 300000, deprecated: true }
+        heartbeatTimeoutMs: { type: integer, minimum: 3000, maximum: 900000, deprecated: true }
         maxFrameBytes: { type: integer, minimum: 1024, maximum: 16777216 }
         serverTimeMs: { type: integer, format: int64, minimum: 1 }
       required: [workerId, sessionId, heartbeatIntervalMs, heartbeatTimeoutMs, maxFrameBytes, serverTimeMs]
 
     WorkerHeartbeat:
       type: object
+      deprecated: true
       description: |
-        Full current inventory, not a delta. On each session the Worker sends
-        an initial heartbeat, performs an initial pass over its durable
-        output and completion outboxes, then sends a second heartbeat as the
-        replay-pass barrier. Further output pages are sent as cumulative ACKs
-        arrive. The Controller reconciles only after that second heartbeat.
-        A matching bootId means the Worker process survived the disconnect; a
-        changed bootId means the previous process stopped and old dispatched,
-        accepted or running runs not resolved by replay are interrupted.
-        Completing runs remain pending until their promised final output
-        sequence has arrived.
+        Legacy v1 periodic heartbeat retained for compatibility with older
+        workers. Current workers send one worker:session:ready inventory after
+        replay instead of periodic application-level connection heartbeats.
       properties:
         bootId: { type: string, minLength: 1, maxLength: 128 }
         sentAtMs: { type: integer, format: int64, minimum: 1 }
@@ -631,6 +639,37 @@ components:
           items: { $ref: "#/components/schemas/WorkerExecutionRef" }
       required: [bootId, sentAtMs, activeCount, capacity, activeExecutions]
 
+    WorkerSessionReady:
+      type: object
+      description: |
+        One-time inventory sent after the worker has replayed its pending
+        lifecycle, output, and completion messages for this session. This is
+        the reconciliation barrier. A matching bootId means the worker
+        process survived the disconnect; a changed bootId means unresolved
+        prior runs may have been interrupted. This message is not periodic.
+      properties:
+        bootId: { type: string, minLength: 1, maxLength: 128 }
+        sentAtMs: { type: integer, format: int64, minimum: 1 }
+        activeCount: { type: integer, minimum: 0, maximum: 1024 }
+        capacity: { type: integer, minimum: 1, maximum: 1024 }
+        activeExecutions:
+          type: array
+          maxItems: 1024
+          items: { $ref: "#/components/schemas/WorkerExecutionRef" }
+      required: [bootId, sentAtMs, activeCount, capacity, activeExecutions]
+
+    WorkerExecutionHeartbeat:
+      type: object
+      description: |
+        Periodic liveness signal from the per-run execution supervisor. It
+        continues while a script is silent and stops if the supervisor can no
+        longer make progress. It does not claim that the child process itself
+        is healthy or producing output.
+      properties:
+        runId: { type: string, minLength: 1, maxLength: 128 }
+        sentAtMs: { type: integer, format: int64, minimum: 1 }
+      required: [runId, sentAtMs]
+
     WorkerExecutionRef:
       type: object
       properties:
@@ -640,7 +679,8 @@ components:
 
     ControllerPing:
       type: object
-      description: Periodic controller liveness probe; the worker must answer with worker:pong using the same nonce.
+      deprecated: true
+      description: Legacy v1 application-level liveness probe. Current sessions use WebSocket Ping/Pong control frames.
       properties:
         nonce: { type: string, minLength: 1, maxLength: 128 }
         sentAtMs: { type: integer, format: int64, minimum: 1 }
@@ -648,6 +688,7 @@ components:
 
     WorkerPong:
       type: object
+      deprecated: true
       properties:
         nonce: { type: string, minLength: 1, maxLength: 128 }
         sentAtMs: { type: integer, format: int64, minimum: 1 }
@@ -682,6 +723,11 @@ components:
         script: { type: string, minLength: 1, maxLength: 1048576 }
         workingDirectory: { type: string, maxLength: 4096 }
         timeoutMs: { type: integer, minimum: 1, maximum: 604800000 }
+        heartbeatIntervalMs:
+          type: integer
+          minimum: 1000
+          maximum: 300000
+          description: Requested execution-supervisor heartbeat cadence. The controller monitors missed heartbeats using its configured execution timeout.
       required: [runId, taskId, taskName, script]
 
     WorkerExecutionAccepted:
