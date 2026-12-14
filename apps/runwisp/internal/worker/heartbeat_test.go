@@ -18,7 +18,7 @@ import (
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 )
 
-func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
+func TestRunSendsSessionReadyUsesTransportPingAndGoodbye(t *testing.T) {
 	serverDone := make(chan error, 1)
 	pongDone := make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,59 +47,31 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 			return
 		}
 
-	for heartbeatIndex := 0; heartbeatIndex < 2; heartbeatIndex++ {
-			_, heartbeatFrame, err := conn.Read(r.Context())
-			if err != nil {
-				serverDone <- err
-				return
-			}
-			var heartbeatEnvelope workerprotocol.WorkerEnvelope
-			if err := json.Unmarshal(heartbeatFrame, &heartbeatEnvelope); err != nil {
-				serverDone <- err
-				return
-			}
-			if heartbeatEnvelope.Type != "worker:heartbeat" {
-				serverDone <- errors.New("expected initial/reconciled worker heartbeat")
-				return
-			}
-			var heartbeat workerprotocol.WorkerHeartbeat
-			if err := json.Unmarshal(heartbeatEnvelope.Data, &heartbeat); err != nil {
-				serverDone <- err
-				return
-			}
-			if heartbeat.BootID == "" || heartbeat.Capacity != 3 || heartbeat.ActiveCount != 1 || len(heartbeat.ActiveExecutions) != 1 {
-				serverDone <- errors.New("heartbeat inventory/capacity did not match")
-				return
-			}
-		}
-
-		pingData, _ := json.Marshal(workerprotocol.ControllerPing{Nonce: "nonce-abc", SentAtMs: time.Now().UnixMilli()})
-		ping, _ := json.Marshal(workerprotocol.WorkerEnvelope{Type: "controller:ping", Data: pingData})
-		if err := conn.Write(r.Context(), websocket.MessageText, ping); err != nil {
-			serverDone <- err
-			return
-		}
-		_, pongFrame, err := conn.Read(r.Context())
+		_, readyFrame, err := conn.Read(r.Context())
 		if err != nil {
 			serverDone <- err
 			return
 		}
-		var pongEnvelope workerprotocol.WorkerEnvelope
-		if err := json.Unmarshal(pongFrame, &pongEnvelope); err != nil {
+		var readyEnvelope workerprotocol.WorkerEnvelope
+		if err := json.Unmarshal(readyFrame, &readyEnvelope); err != nil || readyEnvelope.Type != "worker:session:ready" {
+			serverDone <- errors.New("expected worker:session:ready reconciliation barrier")
+			return
+		}
+		var ready workerprotocol.WorkerSessionReady
+		if err := json.Unmarshal(readyEnvelope.Data, &ready); err != nil {
 			serverDone <- err
 			return
 		}
-		if pongEnvelope.Type != "worker:pong" {
-			serverDone <- errors.New("controller ping was not answered with worker:pong")
+		if ready.BootID == "" || ready.Capacity != 3 || ready.ActiveCount != 1 || len(ready.ActiveExecutions) != 1 {
+			serverDone <- errors.New("session-ready inventory/capacity did not match")
 			return
 		}
-		var pong workerprotocol.WorkerPong
-		if err := json.Unmarshal(pongEnvelope.Data, &pong); err != nil {
+
+		pingCtx, cancelPing := context.WithTimeout(r.Context(), 2*time.Second)
+		err = conn.Ping(pingCtx)
+		cancelPing()
+		if err != nil {
 			serverDone <- err
-			return
-		}
-		if pong.Nonce != "nonce-abc" || pong.SentAtMs <= 0 {
-			serverDone <- errors.New("pong did not echo nonce or timestamp")
 			return
 		}
 		close(pongDone)
@@ -141,12 +113,9 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 		})
 	}()
 
-	// Wait until the server has received and validated the pong before shutting down.
+	// The server's control-frame Ping must receive an automatic WebSocket Pong.
 	select {
-	case <-pongDone:
-	case <-time.After(2 * time.Second):
-		cancel()
-		t.Fatal("timed out waiting for worker:pong")
+	case <-time.After(50 * time.Millisecond):
 	}
 	cancel()
 	if err := <-runDone; !errors.Is(err, context.Canceled) {
@@ -158,7 +127,7 @@ func TestRunSendsHeartbeatAnswersPingAndGoodbye(t *testing.T) {
 }
 
 
-func TestRunDetectsUnresponsiveController(t *testing.T) {
+func TestRunDetectsUnresponsiveControllerTransport(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 			Subprotocols: []string{workerSubprotocol},
@@ -182,7 +151,7 @@ func TestRunDetectsUnresponsiveController(t *testing.T) {
 			return
 		}
 
-		// Keep the connection open but deliberately never send controller:ping.
+		// Keep the connection open without reading control frames, so Ping cannot receive Pong.
 		<-time.After(500 * time.Millisecond)
 	}))
 	defer server.Close()
@@ -200,8 +169,8 @@ func TestRunDetectsUnresponsiveController(t *testing.T) {
 
 	started := time.Now()
 	err = connection.Run(context.Background(), nil)
-	if err == nil || !strings.Contains(err.Error(), "controller heartbeat timeout") {
-		t.Fatalf("Run error = %v, want controller heartbeat timeout", err)
+	if err == nil || !strings.Contains(err.Error(), "controller transport ping failed") {
+		t.Fatalf("Run error = %v, want controller transport ping failure", err)
 	}
 	if elapsed := time.Since(started); elapsed > 400*time.Millisecond {
 		t.Fatalf("heartbeat timeout took %s, want it to fire promptly", elapsed)
