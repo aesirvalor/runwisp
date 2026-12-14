@@ -65,9 +65,9 @@ func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connect
 	if err != nil {
 		if response != nil && (response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden) {
 			return nil, &ControllerShutdownError{
-				Code: "worker_registration_rejected",
+				Code:    "worker_registration_rejected",
 				Message: fmt.Sprintf("controller rejected worker registration (HTTP %d)", response.StatusCode),
-				Retry: false,
+				Retry:   false,
 			}
 		}
 		return nil, fmt.Errorf("connect to controller: %w", err)

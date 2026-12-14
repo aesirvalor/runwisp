@@ -146,7 +146,6 @@ func waitReconnect(ctx context.Context, delay time.Duration) bool {
 	}
 }
 
-
 // initializeWorker opens durable state and reconciles stale executions exactly
 // once per process, before the first Controller connection attempt.
 func initializeWorker(ctx context.Context, cfg Config) (Config, *RunStore, error) {

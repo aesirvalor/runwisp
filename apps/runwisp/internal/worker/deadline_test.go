@@ -11,37 +11,37 @@ import (
 func TestCalculateExecutionDeadlineUsesEarliestLimit(t *testing.T) {
 	location := time.FixedZone("worker-local", 7*60*60)
 	tests := []struct {
-		name       string
-		startedAt  time.Time
+		name        string
+		startedAt   time.Time
 		taskTimeout time.Duration
-		wantAt     time.Time
-		wantReason deadlineReason
+		wantAt      time.Time
+		wantReason  deadlineReason
 	}{
 		{
-			name: "six hour maximum",
-			startedAt: time.Date(2026, time.January, 10, 8, 0, 0, 0, location),
-			wantAt: time.Date(2026, time.January, 10, 14, 0, 0, 0, location),
+			name:       "six hour maximum",
+			startedAt:  time.Date(2026, time.January, 10, 8, 0, 0, 0, location),
+			wantAt:     time.Date(2026, time.January, 10, 14, 0, 0, 0, location),
 			wantReason: deadlineMaxRuntime,
 		},
 		{
-			name: "next local midnight comes first",
-			startedAt: time.Date(2026, time.January, 10, 22, 0, 0, 0, location),
-			wantAt: time.Date(2026, time.January, 11, 0, 0, 0, 0, location),
+			name:       "next local midnight comes first",
+			startedAt:  time.Date(2026, time.January, 10, 22, 0, 0, 0, location),
+			wantAt:     time.Date(2026, time.January, 11, 0, 0, 0, 0, location),
 			wantReason: deadlineDayBoundary,
 		},
 		{
-			name: "task timeout can shorten runtime",
-			startedAt: time.Date(2026, time.January, 10, 8, 0, 0, 0, location),
+			name:        "task timeout can shorten runtime",
+			startedAt:   time.Date(2026, time.January, 10, 8, 0, 0, 0, location),
 			taskTimeout: 30 * time.Minute,
-			wantAt: time.Date(2026, time.January, 10, 8, 30, 0, 0, location),
-			wantReason: deadlineTaskTimeout,
+			wantAt:      time.Date(2026, time.January, 10, 8, 30, 0, 0, location),
+			wantReason:  deadlineTaskTimeout,
 		},
 		{
-			name: "day boundary beats task timeout",
-			startedAt: time.Date(2026, time.January, 10, 22, 0, 0, 0, location),
+			name:        "day boundary beats task timeout",
+			startedAt:   time.Date(2026, time.January, 10, 22, 0, 0, 0, location),
 			taskTimeout: 3 * time.Hour,
-			wantAt: time.Date(2026, time.January, 11, 0, 0, 0, 0, location),
-			wantReason: deadlineDayBoundary,
+			wantAt:      time.Date(2026, time.January, 11, 0, 0, 0, 0, location),
+			wantReason:  deadlineDayBoundary,
 		},
 	}
 	for _, test := range tests {

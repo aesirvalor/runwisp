@@ -21,11 +21,11 @@ const (
 )
 
 var (
-	ErrRunNotFound          = errors.New("worker run not found")
-	ErrRunIDConflict        = errors.New("run ID is already associated with another task")
-	ErrRunNotActive         = errors.New("worker run is not active")
-	ErrOutputSequence       = errors.New("invalid worker output acknowledgement")
-	ErrOutputSequenceLimit  = errors.New("worker output chunk exceeds 64 KiB")
+	ErrRunNotFound         = errors.New("worker run not found")
+	ErrRunIDConflict       = errors.New("run ID is already associated with another task")
+	ErrRunNotActive        = errors.New("worker run is not active")
+	ErrOutputSequence      = errors.New("invalid worker output acknowledgement")
+	ErrOutputSequenceLimit = errors.New("worker output chunk exceeds 64 KiB")
 )
 
 // RunStatus is the durable lifecycle state of a Worker-side execution.
@@ -45,27 +45,27 @@ const (
 // The script is deliberately not stored: it may contain secrets, and an
 // accepted run must never be replayed after a Worker process restart.
 type RunRecord struct {
-	RunID               string
-	TaskID              string
-	TaskName            string
-	BootID              string
-	Status              RunStatus
-	AcceptedAt          time.Time
-	StartedAt           *time.Time
-	FinishedAt          *time.Time
-	ExitCode            *int
-	Error               string
-	LastOutputSequence  int64
-	LastAckedSequence   int64
-	CompletionAckedAt   *time.Time
+	RunID              string
+	TaskID             string
+	TaskName           string
+	BootID             string
+	Status             RunStatus
+	AcceptedAt         time.Time
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
+	ExitCode           *int
+	Error              string
+	LastOutputSequence int64
+	LastAckedSequence  int64
+	CompletionAckedAt  *time.Time
 }
 
 // OutputChunk is a retained stdout/stderr message awaiting Controller ack.
 type OutputChunk struct {
-	RunID     string
-	Sequence  int64
-	Stream    string
-	Data      []byte
+	RunID    string
+	Sequence int64
+	Stream   string
+	Data     []byte
 }
 
 // RunStore is the Worker-only SQLite database. It is intentionally separate
@@ -120,11 +120,19 @@ func OpenRunStore(path string) (*RunStore, error) {
 
 func migrateRunStore(db *sql.DB) error {
 	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil { return err }
-	if version > runStoreSchemaVersion { return fmt.Errorf("worker state schema version %d is newer than this binary supports (max %d)", version, runStoreSchemaVersion) }
-	if version == runStoreSchemaVersion { return nil }
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > runStoreSchemaVersion {
+		return fmt.Errorf("worker state schema version %d is newer than this binary supports (max %d)", version, runStoreSchemaVersion)
+	}
+	if version == runStoreSchemaVersion {
+		return nil
+	}
 	tx, err := db.Begin()
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer func() { _ = tx.Rollback() }()
 	switch version {
 	case 0:
@@ -152,9 +160,12 @@ func migrateRunStore(db *sql.DB) error {
 	default:
 		return fmt.Errorf("unsupported worker state schema version %d", version)
 	}
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	return tx.Commit()
 }
+
 // AcceptRun durably records a dispatch before the Worker sends
 // execution:accepted. A duplicate RunID is idempotent and never creates a
 // second execution. The returned bool is true only for a newly inserted run.
@@ -366,18 +377,32 @@ func (s *RunStore) AcknowledgeOutput(ctx context.Context, runID string, throughS
 // AcknowledgeCompletion records that the Controller durably stored this terminal result.
 // Repeated acknowledgements are idempotent.
 func (s *RunStore) AcknowledgeCompletion(ctx context.Context, runID, taskID string) error {
-	if runID == "" || taskID == "" { return fmt.Errorf("run ID and task ID are required") }
+	if runID == "" || taskID == "" {
+		return fmt.Errorf("run ID and task ID are required")
+	}
 	result, err := s.db.ExecContext(ctx, `UPDATE worker_runs SET completion_acked_at_ms=COALESCE(completion_acked_at_ms, ?)
 		WHERE run_id=? AND task_id=? AND status IN ('succeeded','failed','cancelled','timed_out','interrupted')`,
 		time.Now().UTC().UnixMilli(), runID, taskID)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	n, err := result.RowsAffected()
-	if err != nil { return err }
-	if n == 1 { return nil }
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		return nil
+	}
 	record, err := s.GetRun(ctx, runID)
-	if err != nil { return err }
-	if record.TaskID != taskID { return ErrRunIDConflict }
-	if !isTerminalRunStatus(record.Status) { return ErrRunNotActive }
+	if err != nil {
+		return err
+	}
+	if record.TaskID != taskID {
+		return ErrRunIDConflict
+	}
+	if !isTerminalRunStatus(record.Status) {
+		return ErrRunNotActive
+	}
 	return nil
 }
 
@@ -387,15 +412,36 @@ func (s *RunStore) ListPendingCompletions(ctx context.Context) ([]RunRecord, err
 		WHERE status IN ('succeeded','failed','cancelled','timed_out','interrupted')
 		AND finished_at_ms IS NOT NULL AND completion_acked_at_ms IS NULL
 		ORDER BY finished_at_ms, run_id`)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	var ids []string
-	for rows.Next() { var id string; if err := rows.Scan(&id); err != nil { rows.Close(); return nil, err }; ids = append(ids, id) }
-	if err := rows.Err(); err != nil { rows.Close(); return nil, err }
-	if err := rows.Close(); err != nil { return nil, err }
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 	records := make([]RunRecord, 0, len(ids))
-	for _, id := range ids { record, err := s.GetRun(ctx, id); if err != nil { return nil, err }; records = append(records, *record) }
+	for _, id := range ids {
+		record, err := s.GetRun(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, *record)
+	}
 	return records, nil
 }
+
 // GetRun returns one durable Worker run by its stable RunID.
 func (s *RunStore) GetRun(ctx context.Context, runID string) (*RunRecord, error) {
 	var record RunRecord

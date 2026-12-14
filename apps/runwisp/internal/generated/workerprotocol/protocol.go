@@ -54,7 +54,9 @@ type ControllerWelcome struct {
 	ServerTimeMs        int64  `json:"serverTimeMs"`
 }
 
-// Full current inventory, not a delta. The controller reconciles by executionId and bootId.
+// Legacy v1 periodic heartbeat retained for compatibility with older
+// workers. Current workers send one worker:session:ready inventory after
+// replay instead of periodic application-level connection heartbeats.
 type WorkerHeartbeat struct {
 	BootID           string               `json:"bootId"`
 	SentAtMs         int64                `json:"sentAtMs"`
@@ -63,12 +65,34 @@ type WorkerHeartbeat struct {
 	ActiveExecutions []WorkerExecutionRef `json:"activeExecutions"`
 }
 
+// One-time inventory sent after the worker has replayed its pending
+// lifecycle, output, and completion messages for this session. This is
+// the reconciliation barrier. A matching bootId means the worker
+// process survived the disconnect; a changed bootId means unresolved
+// prior runs may have been interrupted. This message is not periodic.
+type WorkerSessionReady struct {
+	BootID           string               `json:"bootId"`
+	SentAtMs         int64                `json:"sentAtMs"`
+	ActiveCount      int                  `json:"activeCount"`
+	Capacity         int                  `json:"capacity"`
+	ActiveExecutions []WorkerExecutionRef `json:"activeExecutions"`
+}
+
+// Periodic liveness signal from the per-run execution supervisor. It
+// continues while a script is silent and stops if the supervisor can no
+// longer make progress. It does not claim that the child process itself
+// is healthy or producing output.
+type WorkerExecutionHeartbeat struct {
+	RunID    string `json:"runId"`
+	SentAtMs int64  `json:"sentAtMs"`
+}
+
 type WorkerExecutionRef struct {
 	ExecutionID string `json:"executionId"`
 	Status      string `json:"status"`
 }
 
-// Periodic controller liveness probe; the worker must answer with worker:pong using the same nonce.
+// Legacy v1 application-level liveness probe. Current sessions use WebSocket Ping/Pong control frames.
 type ControllerPing struct {
 	Nonce    string `json:"nonce"`
 	SentAtMs int64  `json:"sentAtMs"`
@@ -101,6 +125,8 @@ type WorkerExecutionDispatch struct {
 	Script           string `json:"script"`
 	WorkingDirectory string `json:"workingDirectory,omitzero"`
 	TimeoutMs        int    `json:"timeoutMs,omitzero"`
+	// Requested execution-supervisor heartbeat cadence. The controller monitors missed heartbeats using its configured execution timeout.
+	HeartbeatIntervalMs int `json:"heartbeatIntervalMs,omitzero"`
 }
 
 // The worker has durably stored this run before acknowledging acceptance.

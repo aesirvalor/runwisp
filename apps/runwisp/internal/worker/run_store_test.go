@@ -165,7 +165,6 @@ func TestRunStoreValidatesOutputChunkBounds(t *testing.T) {
 	require.ErrorIs(t, err, ErrOutputSequenceLimit)
 }
 
-
 func TestRunStorePersistsCompletionAcknowledgement(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "worker.db")
@@ -208,7 +207,6 @@ func TestRunStoreDoesNotAcknowledgeActiveCompletion(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, store.AcknowledgeCompletion(context.Background(), "run-active-ack", "task-active"), ErrRunNotActive)
 }
-
 
 func TestRunStoreMigratesVersionOneDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "worker-v1.db")
