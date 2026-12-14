@@ -71,9 +71,11 @@ func TestWorkerExecutionDefinitionCRUDRegistersAndRemovesSchedule(t *testing.T) 
 
 	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet, "/api/workers/worker-1/executions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var listed WorkerExecutionDefinitionsOutput
+	var listed struct {
+		Items []WorkerExecutionDefinitionResponse `json:"items"`
+	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
-	require.Len(t, listed.Body.Items, 0) // Huma's output wrapper is not the wire body shape.
+	require.Len(t, listed.Items, 1)
 
 	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet, "/api/workers/worker-1/executions/"+created.ID, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
