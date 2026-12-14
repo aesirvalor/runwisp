@@ -67,6 +67,27 @@ func TestRunSendsSessionReadyUsesTransportPingAndGoodbye(t *testing.T) {
 			return
 		}
 
+		// Keep a reader active while Ping waits: coder/websocket processes
+		// control-frame Pong responses from its read loop.
+		readDone := make(chan error, 1)
+		go func() {
+			_, frame, readErr := conn.Read(r.Context())
+			if readErr != nil {
+				readDone <- readErr
+				return
+			}
+			var envelope workerprotocol.WorkerEnvelope
+			if err := json.Unmarshal(frame, &envelope); err != nil {
+				readDone <- err
+				return
+			}
+			if envelope.Type != "worker:goodbye" {
+				readDone <- errors.New("shutdown did not send worker:goodbye")
+				return
+			}
+			readDone <- nil
+		}()
+
 		pingCtx, cancelPing := context.WithTimeout(r.Context(), 2*time.Second)
 		err = conn.Ping(pingCtx)
 		cancelPing()
@@ -76,18 +97,8 @@ func TestRunSendsSessionReadyUsesTransportPingAndGoodbye(t *testing.T) {
 		}
 		close(pongDone)
 
-		_, goodbyeFrame, err := conn.Read(r.Context())
-		if err != nil {
+		if err := <-readDone; err != nil {
 			serverDone <- err
-			return
-		}
-		var goodbyeEnvelope workerprotocol.WorkerEnvelope
-		if err := json.Unmarshal(goodbyeFrame, &goodbyeEnvelope); err != nil {
-			serverDone <- err
-			return
-		}
-		if goodbyeEnvelope.Type != "worker:goodbye" {
-			serverDone <- errors.New("shutdown did not send worker:goodbye")
 			return
 		}
 		serverDone <- nil
