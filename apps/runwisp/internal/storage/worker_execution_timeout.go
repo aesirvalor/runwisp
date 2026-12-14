@@ -42,7 +42,8 @@ func (db *SQLiteDatabase) FailStaleWorkerExecutions(ctx context.Context, workerI
 		}
 		rec.WorkerID = workerID
 		rec.Status = "failed"
-		rec.LastHeartbeatAt = ptrTime(time.UnixMilli(heartbeat).UTC())
+		heartbeatAt := time.UnixMilli(heartbeat).UTC()
+		rec.LastHeartbeatAt = &heartbeatAt
 		stale = append(stale, rec)
 	}
 	if err := rows.Err(); err != nil {
@@ -83,4 +84,3 @@ func (db *SQLiteDatabase) FailStaleWorkerExecutions(ctx context.Context, workerI
 	return failed, nil
 }
 
-func ptrTime(value time.Time) *time.Time { return &value }
