@@ -151,6 +151,42 @@ func (db *SQLiteDatabase) RejectWorkerExecution(ctx context.Context, workerID, r
 	return ErrWorkerExecutionState
 }
 
+// FailDispatchedWorkerExecution records a Controller-side failure before a
+// dispatch is accepted, such as an assigned Worker being offline at schedule
+// time. It is terminal and cannot be revived by a late Worker acknowledgement.
+func (db *SQLiteDatabase) FailDispatchedWorkerExecution(ctx context.Context, workerID, runID, taskID, message string, failedAt time.Time) error {
+	if workerID == "" || runID == "" || taskID == "" || message == "" || len(message) > 16<<10 || failedAt.IsZero() {
+		return fmt.Errorf("invalid undispatched worker execution failure")
+	}
+	at := failedAt.UTC().UnixMilli()
+	result, err := db.db.ExecContext(ctx, `UPDATE worker_executions
+		SET status='failed', error=?, finished_at_ms=?, completion_status='failed',
+		    completion_last_output_sequence=last_output_sequence, updated_at_ms=?
+		WHERE worker_id=? AND run_id=? AND task_id=? AND status='dispatched'`,
+		message, at, at, workerID, runID, taskID)
+	if err != nil {
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed > 0 {
+		return nil
+	}
+	rec, err := db.GetWorkerExecution(ctx, workerID, runID)
+	if err != nil {
+		return err
+	}
+	if rec.TaskID != taskID {
+		return ErrWorkerExecutionConflict
+	}
+	if rec.Status == "failed" && rec.Error == message {
+		return nil
+	}
+	return ErrWorkerExecutionState
+}
+
 // StartWorkerExecution records the start transition without moving a terminal
 // or already-started execution backwards.
 func (db *SQLiteDatabase) StartWorkerExecution(ctx context.Context, workerID, runID, taskID string, startedAt time.Time) error {
