@@ -99,6 +99,8 @@ func validateDispatch(dispatch workerprotocol.WorkerExecutionDispatch) string {
 		return "workingDirectory must not exceed 4096 bytes"
 	case dispatch.TimeoutMs < 0 || dispatch.TimeoutMs > 604800000:
 		return "timeoutMs must be between 1 and 604800000 when provided"
+	case dispatch.HeartbeatIntervalMs != 0 && (dispatch.HeartbeatIntervalMs < 1000 || dispatch.HeartbeatIntervalMs > 300000):
+		return "heartbeatIntervalMs must be between 1000 and 300000 when provided"
 	default:
 		return ""
 	}
