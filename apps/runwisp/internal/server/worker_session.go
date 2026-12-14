@@ -28,6 +28,8 @@ const (
 	workerMaxFrameBytes     = 1 << 20
 	workerMaxHandshakeBytes = 64 << 10
 	workerWriteTimeout      = 10 * time.Second
+	workerExecutionHeartbeatTimeout = 6 * time.Hour
+	workerExecutionTimeoutCheckInterval = time.Minute
 )
 
 type workerReadResult struct {
@@ -263,6 +265,8 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
 	reconciled := false
+	executionTimeoutTicker := time.NewTicker(workerExecutionTimeoutCheckInterval)
+	defer executionTimeoutTicker.Stop()
 
 	for {
 		select {
@@ -285,6 +289,22 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 			if err != nil {
 				reason = "transport_ping_failed"
 				return
+			}
+		case <-executionTimeoutTicker.C:
+			now := time.Now().UTC()
+			failed, err := srv.workerDB.FailStaleWorkerExecutions(
+				parent, workerID, sessionID, now.Add(-workerExecutionHeartbeatTimeout), now,
+			)
+			if err != nil {
+				slog.Error("failed to apply worker execution heartbeat timeout", "worker_id", workerID, "error", err)
+				continue
+			}
+			if srv.eventBus != nil {
+				for _, execution := range failed {
+					srv.eventBus.Publish(events.EventWorkerExecutionUpdated, events.WorkerExecutionUpdatedEvent{
+						WorkerID: workerID, RunID: execution.RunID, Status: "failed", Error: "execution supervisor heartbeat timed out after 6 hours",
+					})
+				}
 			}
 		case result := <-reads:
 			if result.err != nil {
