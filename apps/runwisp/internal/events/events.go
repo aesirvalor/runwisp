@@ -32,6 +32,7 @@ const (
 	EventConfigStale              EventType = "config.stale"
 	EventTasksChanged             EventType = "tasks.changed"
 	EventWorkerConnectionRejected EventType = "worker.connection_rejected"
+	EventWorkerExecutionUpdated   EventType = "worker.execution.updated"
 )
 
 // AllEventTypes lists the run/log lifecycle events SubscribeAll fans out to.
@@ -77,6 +78,7 @@ func (SystemSampleEvent) eventData()             {}
 func (ConfigStaleEvent) eventData()              {}
 func (TasksChangedEvent) eventData()             {}
 func (WorkerConnectionRejectedEvent) eventData() {}
+func (WorkerExecutionUpdatedEvent) eventData() {}
 
 // SystemSampleEvent carries a periodic system resource snapshot pushed to live
 // dashboards so they don't poll /api/system. Uptime is formatted server-side
@@ -109,6 +111,14 @@ type TasksChangedEvent struct{}
 type WorkerConnectionRejectedEvent struct {
 	WorkerID string `json:"workerId"`
 	Reason   string `json:"reason"`
+}
+
+// WorkerExecutionUpdatedEvent announces a durable Worker execution state change.
+type WorkerExecutionUpdatedEvent struct {
+	WorkerID string `json:"workerId"`
+	RunID    string `json:"runId"`
+	Status   string `json:"status"`
+	Error    string `json:"error,omitempty"`
 }
 
 // RunEvent tracks lifecycle updates for a run.
