@@ -145,7 +145,7 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 	}
 	payload, _ = json.Marshal(second)
 	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
-	rejected := nextManagerMessage(t, messages)
+	rejected := nextManagerLifecycleMessage(t, messages)
 	if rejected.Type != "execution:rejected" { t.Fatalf("response = %q, want rejected", rejected.Type) }
 	var response workerprotocol.WorkerExecutionRejected
 	if err := json.Unmarshal(rejected.Data, &response); err != nil { t.Fatal(err) }
