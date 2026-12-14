@@ -98,6 +98,14 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		case <-ctx.Done():
 			c.gracefulShutdown(reads)
 			return ctx.Err()
+		case <-transportPingTicker.C:
+			pingCtx, cancelPing := context.WithTimeout(ctx, transportPingInterval)
+			err := c.Conn.Ping(pingCtx)
+			cancelPing()
+			if err != nil {
+				_ = c.Conn.CloseNow()
+				return fmt.Errorf("controller transport ping failed: %w", err)
+			}
 		case result := <-reads:
 			if result.err != nil {
 				if ctx.Err() != nil {
