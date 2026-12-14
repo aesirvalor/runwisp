@@ -327,6 +327,11 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 	m.sendEnvelope("execution:started", workerprotocol.WorkerExecutionStarted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: startedAt.UnixMilli(),
 	})
+	// Send an initial supervisor heartbeat immediately; short executions
+	// should not finish before their first heartbeat interval elapses.
+	m.sendEnvelope("execution:heartbeat", workerprotocol.WorkerExecutionHeartbeat{
+		RunID: dispatch.RunID, SentAtMs: time.Now().UnixMilli(),
+	})
 
 	var taskTimeout time.Duration
 	if dispatch.TimeoutMs > 0 {
