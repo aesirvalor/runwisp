@@ -31,6 +31,9 @@ func (db *SQLiteDatabase) CreateWorkerExecutionDefinition(ctx context.Context, d
 		definition.Cron == "" || definition.Command == "" {
 		return fmt.Errorf("execution id, worker id, name, cron, and command are required")
 	}
+	if err := db.requireWorkerExecutionWorker(ctx, definition.WorkerID); err != nil {
+		return err
+	}
 	at := now.UTC().UnixMilli()
 	enabled := 0
 	if definition.Enabled {
@@ -99,6 +102,9 @@ func (db *SQLiteDatabase) UpdateWorkerExecutionDefinition(ctx context.Context, d
 		definition.Cron == "" || definition.Command == "" {
 		return fmt.Errorf("execution id, worker id, name, cron, and command are required")
 	}
+	if err := db.requireWorkerExecutionWorker(ctx, definition.WorkerID); err != nil {
+		return err
+	}
 	enabled := 0
 	if definition.Enabled {
 		enabled = 1
@@ -131,6 +137,20 @@ func (db *SQLiteDatabase) DeleteWorkerExecutionDefinition(ctx context.Context, e
 	}
 	if changed == 0 {
 		return ErrWorkerExecutionDefinitionNotFound
+	}
+	return nil
+}
+
+
+// requireWorkerExecutionWorker keeps assignment validation explicit instead
+// of relying solely on SQLite foreign-key enforcement for a connection.
+func (db *SQLiteDatabase) requireWorkerExecutionWorker(ctx context.Context, workerID string) error {
+	var exists int
+	if err := db.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workers WHERE worker_id=?)`, workerID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return ErrWorkerNotFound
 	}
 	return nil
 }
