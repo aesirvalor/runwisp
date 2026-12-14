@@ -104,6 +104,7 @@ type WorkerRepository interface {
 	RejectWorkerExecution(ctx context.Context, workerID, runID, taskID, code, message string, rejectedAt time.Time) error
 	StartWorkerExecution(ctx context.Context, workerID, runID, taskID string, startedAt time.Time) error
 	UpdateWorkerExecutionHeartbeat(ctx context.Context, workerID, runID string, sentAt time.Time) error
+	FailStaleWorkerExecutions(ctx context.Context, workerID, sessionID string, cutoff, now time.Time) ([]WorkerExecution, error)
 	AppendWorkerExecutionOutput(ctx context.Context, workerID, runID, taskID string, chunk WorkerExecutionOutputChunk, now time.Time) (int64, error)
 	CompleteWorkerExecution(ctx context.Context, workerID, runID, taskID, status string, finishedAt time.Time, exitCode *int, message string, lastOutputSequence int64) error
 	GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error)
