@@ -96,6 +96,28 @@ func TestWorkerExecutionPersistenceAndOutputOrdering(t *testing.T) {
 	require.Equal(t, heartbeatAt, *rec.LastHeartbeatAt)
 }
 
+func TestWorkerExecutionFailsBeforeDispatchWhenWorkerUnavailable(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+	_, created, err := db.CreateDispatchedWorkerExecution(ctx, "worker-1", "run-offline", "task-1", "backup", now)
+	require.NoError(t, err)
+	require.True(t, created)
+
+	message := "assigned worker was offline when the schedule fired"
+	require.NoError(t, db.FailDispatchedWorkerExecution(ctx, "worker-1", "run-offline", "task-1", message, now.Add(time.Second)))
+	require.NoError(t, db.FailDispatchedWorkerExecution(ctx, "worker-1", "run-offline", "task-1", message, now.Add(2*time.Second)))
+	rec, err := db.GetWorkerExecution(ctx, "worker-1", "run-offline")
+	require.NoError(t, err)
+	require.Equal(t, "failed", rec.Status)
+	require.Equal(t, message, rec.Error)
+	require.NotNil(t, rec.FinishedAt)
+	require.ErrorIs(t, db.AcceptWorkerExecution(ctx, "worker-1", "run-offline", "task-1", now.Add(3*time.Second)), ErrWorkerExecutionState)
+}
+
 func TestWorkerExecutionRejectsDispatchAndRecordsWorkerRejection(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)
