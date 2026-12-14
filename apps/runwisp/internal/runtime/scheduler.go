@@ -58,6 +58,8 @@ type Scheduler struct {
 	taskManager RunTrigger
 	tasks       map[string]*model.Task
 	entryIDs    map[string]cron.EntryID
+	externalSchedules map[string]externalSchedule
+	externalFiredTicks map[string]*firedHour
 	// firedTicks tracks, per task, every wall-clock second already fired within
 	// the current wall-clock hour (in the task's effective TZ). A firing whose
 	// tuple is already present is the DST fall-back duplicate to suppress. The
@@ -168,6 +170,8 @@ func NewScheduler(taskManager RunTrigger, tasks map[string]*model.Task, location
 		taskManager: taskManager,
 		tasks:       tasks,
 		entryIDs:    make(map[string]cron.EntryID),
+		externalSchedules: make(map[string]externalSchedule),
+		externalFiredTicks: make(map[string]*firedHour),
 		firedTicks:  make(map[string]*firedHour),
 		jitterPlans: make(map[string]jitterPlan),
 		paused:      make(map[string]time.Time),
