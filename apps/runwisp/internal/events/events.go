@@ -79,7 +79,7 @@ func (SystemSampleEvent) eventData()             {}
 func (ConfigStaleEvent) eventData()              {}
 func (TasksChangedEvent) eventData()             {}
 func (WorkerConnectionRejectedEvent) eventData() {}
-func (WorkerExecutionUpdatedEvent) eventData() {}
+func (WorkerExecutionUpdatedEvent) eventData()   {}
 
 // SystemSampleEvent carries a periodic system resource snapshot pushed to live
 // dashboards so they don't poll /api/system. Uptime is formatted server-side

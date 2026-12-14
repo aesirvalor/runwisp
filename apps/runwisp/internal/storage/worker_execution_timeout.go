@@ -83,4 +83,3 @@ func (db *SQLiteDatabase) FailStaleWorkerExecutions(ctx context.Context, workerI
 	}
 	return failed, nil
 }
-

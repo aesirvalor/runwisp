@@ -22,14 +22,14 @@ import (
 )
 
 const (
-	workerSubprotocol       = "runwisp.worker.v1"
-	workerHandshakeTimeout  = 20 * time.Second
-	workerHeartbeatInterval = 15 * time.Second
-	workerHeartbeatTimeout  = 45 * time.Second
-	workerMaxFrameBytes     = 1 << 20
-	workerMaxHandshakeBytes = 64 << 10
-	workerWriteTimeout      = 10 * time.Second
-	workerExecutionHeartbeatTimeout = 6 * time.Hour
+	workerSubprotocol                   = "runwisp.worker.v1"
+	workerHandshakeTimeout              = 20 * time.Second
+	workerHeartbeatInterval             = 15 * time.Second
+	workerHeartbeatTimeout              = 45 * time.Second
+	workerMaxFrameBytes                 = 1 << 20
+	workerMaxHandshakeBytes             = 64 << 10
+	workerWriteTimeout                  = 10 * time.Second
+	workerExecutionHeartbeatTimeout     = 6 * time.Hour
 	workerExecutionTimeoutCheckInterval = time.Minute
 )
 
@@ -436,7 +436,9 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				}
 			case "execution:completed":
 				var completed workerprotocol.WorkerExecutionCompleted
-				var optionalFields struct { ExitCode *int `json:"exitCode"` }
+				var optionalFields struct {
+					ExitCode *int `json:"exitCode"`
+				}
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &completed) != nil || json.Unmarshal(envelope.Data, &optionalFields) != nil ||
 					!validWorkerExecutionIdentity(completed.RunID, completed.TaskID) || completed.FinishedAtMs <= 0 || completed.LastOutputSequence < -1 ||
 					!validWorkerExecutionStatus(string(completed.Status)) || len(completed.Error) > 16<<10 {
@@ -554,7 +556,6 @@ func validWorkerHeartbeat(heartbeat workerprotocol.WorkerHeartbeat, bootID strin
 	}
 	return true
 }
-
 
 func validWorkerRunID(runID string) bool {
 	return runID != "" && len(runID) <= 128

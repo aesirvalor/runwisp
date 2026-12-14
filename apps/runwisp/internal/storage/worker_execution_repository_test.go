@@ -200,7 +200,6 @@ func TestWorkerExecutionCompletionWaitsForFinalOutput(t *testing.T) {
 	require.Equal(t, "failed", rec.Status)
 }
 
-
 func TestReconcileWorkerExecutionsPreservesSameBootInventory(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)

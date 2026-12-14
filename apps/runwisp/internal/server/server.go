@@ -90,8 +90,8 @@ type Server struct {
 	// route that accepts one so they all feed and honour one lockout.
 	apiTokenFailures         *failureLimiter
 	workerCredentialFailures *failureLimiter
-	workerSessionsMu sync.RWMutex
-	workerSessions   map[string]*workerSessionConn
+	workerSessionsMu         sync.RWMutex
+	workerSessions           map[string]*workerSessionConn
 	proxyWarn                sync.Once // resolveClientIP's once-only untrusted-proxy warning
 	httpServer               *http.Server
 	unixServer               *http.Server

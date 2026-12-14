@@ -53,12 +53,12 @@ type ScheduleResult struct {
 // DST days, when the wall clock revisits a minute, the second firing is
 // suppressed and recorded with end_reason = "dst_skipped".
 type Scheduler struct {
-	cron        *cron.Cron
-	location    *time.Location
-	taskManager RunTrigger
-	tasks       map[string]*model.Task
-	entryIDs    map[string]cron.EntryID
-	externalSchedules map[string]externalSchedule
+	cron               *cron.Cron
+	location           *time.Location
+	taskManager        RunTrigger
+	tasks              map[string]*model.Task
+	entryIDs           map[string]cron.EntryID
+	externalSchedules  map[string]externalSchedule
 	externalFiredTicks map[string]*firedHour
 	// firedTicks tracks, per task, every wall-clock second already fired within
 	// the current wall-clock hour (in the task's effective TZ). A firing whose
@@ -165,17 +165,17 @@ func NewScheduler(taskManager RunTrigger, tasks map[string]*model.Task, location
 		clock = time.Now
 	}
 	scheduler := &Scheduler{
-		cron:        newCronEngine(cron.RealClock{}),
-		location:    location,
-		taskManager: taskManager,
-		tasks:       tasks,
-		entryIDs:    make(map[string]cron.EntryID),
-		externalSchedules: make(map[string]externalSchedule),
+		cron:               newCronEngine(cron.RealClock{}),
+		location:           location,
+		taskManager:        taskManager,
+		tasks:              tasks,
+		entryIDs:           make(map[string]cron.EntryID),
+		externalSchedules:  make(map[string]externalSchedule),
 		externalFiredTicks: make(map[string]*firedHour),
-		firedTicks:  make(map[string]*firedHour),
-		jitterPlans: make(map[string]jitterPlan),
-		paused:      make(map[string]time.Time),
-		now:         clock,
+		firedTicks:         make(map[string]*firedHour),
+		jitterPlans:        make(map[string]jitterPlan),
+		paused:             make(map[string]time.Time),
+		now:                clock,
 	}
 	return scheduler
 }
