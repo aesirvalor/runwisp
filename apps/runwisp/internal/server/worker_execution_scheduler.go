@@ -85,13 +85,13 @@ func (srv *Server) dispatchScheduledWorkerExecution(definition storage.WorkerExe
 		return
 	}
 	if worker.Status != "online" || worker.SessionID == "" {
-		 srv.failScheduledWorkerExecution(definition, runID,
+		srv.failScheduledWorkerExecution(definition, runID,
 			"worker_unavailable: assigned worker was offline when the schedule fired", now)
 		return
 	}
 	session := srv.workerSession(definition.WorkerID)
 	if session == nil || session.sessionID != worker.SessionID || session.conn == nil {
-		 srv.failScheduledWorkerExecution(definition, runID,
+		srv.failScheduledWorkerExecution(definition, runID,
 			"worker_unavailable: assigned worker connection was unavailable when the schedule fired", now)
 		return
 	}
@@ -101,7 +101,7 @@ func (srv *Server) dispatchScheduledWorkerExecution(definition storage.WorkerExe
 		Script: definition.Command,
 	}
 	if err := writeWorkerEnvelope(session.conn, "execution:dispatch", dispatch); err != nil {
-		 srv.failScheduledWorkerExecution(definition, runID,
+		srv.failScheduledWorkerExecution(definition, runID,
 			"dispatch_failed: controller could not deliver the execution dispatch: "+err.Error(), time.Now().UTC())
 		return
 	}
