@@ -262,8 +262,6 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 
 	ticker := time.NewTicker(workerHeartbeatInterval)
 	defer ticker.Stop()
-	watchdog := time.NewTimer(workerHeartbeatTimeout)
-	defer watchdog.Stop()
 	reconciled := false
 
 	for {
@@ -288,13 +286,6 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				reason = "transport_ping_failed"
 				return
 			}
-		case <-watchdog.C:
-			reason = "heartbeat_timeout"
-			_, _ = srv.workerDB.MarkWorkerOfflineIfHeartbeatExpired(
-				context.Background(), workerID, sessionID,
-				time.Now().UTC().Add(-workerHeartbeatTimeout), time.Now().UTC(),
-			)
-			return
 		case result := <-reads:
 			if result.err != nil {
 				reason = "connection_closed"
@@ -309,15 +300,6 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				reason = "invalid_envelope"
 				return
 			}
-			// Any valid inbound frame proves the peer is responsive. Replays can
-			// contain many output chunks before the reconciliation heartbeat.
-			if !watchdog.Stop() {
-				select {
-				case <-watchdog.C:
-				default:
-				}
-			}
-			watchdog.Reset(workerHeartbeatTimeout)
 			switch envelope.Type {
 			case "execution:accepted":
 				var accepted workerprotocol.WorkerExecutionAccepted
