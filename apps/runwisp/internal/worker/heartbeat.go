@@ -47,9 +47,7 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 	if c == nil || c.Conn == nil {
 		return fmt.Errorf("worker connection is nil")
 	}
-	if c.Welcome.HeartbeatIntervalMs <= 0 || c.Welcome.HeartbeatTimeoutMs <= c.Welcome.HeartbeatIntervalMs {
-		return fmt.Errorf("worker connection has invalid heartbeat settings")
-	}
+
 	if c.Manager != nil {
 		c.Manager.AttachSession(c)
 		defer c.Manager.DetachSession(c)
@@ -75,23 +73,6 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 			}
 		}
 	}()
-
-	controllerTimeout := time.Duration(c.Welcome.HeartbeatTimeoutMs) * time.Millisecond
-
-	// The Controller must send controller:ping frames often enough to stay
-	// within heartbeatTimeoutMs. Any valid inbound session frame proves that
-	// the Controller is still responsive and resets this watchdog.
-	controllerWatchdog := time.NewTimer(controllerTimeout)
-	defer controllerWatchdog.Stop()
-	resetControllerWatchdog := func() {
-		if !controllerWatchdog.Stop() {
-			select {
-			case <-controllerWatchdog.C:
-			default:
-			}
-		}
-		controllerWatchdog.Reset(controllerTimeout)
-	}
 
 	// Send an initial inventory immediately after registration.
 	if err := c.sendHeartbeat(ctx, inventory()); err != nil {
@@ -139,14 +120,6 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 				_ = c.Close()
 				return err
 			}
-			resetControllerWatchdog()
-		case <-controllerWatchdog.C:
-			// Do not wait for the unresponsive peer to complete a WebSocket
-			// close handshake. Force-close the transport so Run returns at
-			// the configured liveness deadline and the lifecycle can reconnect.
-			_ = c.Conn.CloseNow()
-			return fmt.Errorf("controller heartbeat timeout: no controller messages received within %s", controllerTimeout)
-		}
 	}
 }
 
@@ -184,21 +157,6 @@ func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) 
 		return fmt.Errorf("controller session error (%s): %s", envelope.Error.Code, envelope.Error.Message)
 	}
 	switch envelope.Type {
-	case "controller:ping":
-		var ping workerprotocol.ControllerPing
-		if len(envelope.Data) == 0 {
-			return fmt.Errorf("controller ping is missing data")
-		}
-		if err := json.Unmarshal(envelope.Data, &ping); err != nil {
-			return fmt.Errorf("decode controller ping: %w", err)
-		}
-		if ping.Nonce == "" {
-			return fmt.Errorf("controller ping is missing nonce")
-		}
-		return c.writeEnvelope(ctx, "worker:pong", workerprotocol.WorkerPong{
-			Nonce:    ping.Nonce,
-			SentAtMs: time.Now().UnixMilli(),
-		})
 	case "execution:dispatch":
 		return c.handleExecutionDispatch(ctx, envelope.Data)
 	case "execution:cancel":
