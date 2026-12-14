@@ -50,6 +50,16 @@ func nextManagerMessage(t *testing.T, messages <-chan workerprotocol.WorkerEnvel
 	}
 }
 
+func nextManagerLifecycleMessage(t *testing.T, messages <-chan workerprotocol.WorkerEnvelope) workerprotocol.WorkerEnvelope {
+	t.Helper()
+	for {
+		message := nextManagerMessage(t, messages)
+		if message.Type != "execution:heartbeat" {
+			return message
+		}
+	}
+}
+
 func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
 	if err != nil { t.Fatal(err) }
@@ -126,7 +136,7 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 	if err := conn.handleExecutionDispatch(context.Background(), duplicatePayload); err != nil {
 		t.Fatalf("duplicate active dispatch: %v", err)
 	}
-	if message := nextManagerMessage(t, messages); message.Type != "execution:started" {
+	if message := nextManagerLifecycleMessage(t, messages); message.Type != "execution:started" {
 		t.Fatalf("duplicate response = %q, want existing started state", message.Type)
 	}
 
@@ -360,7 +370,7 @@ func TestManagerFlushesSmallOutputOnInterval(t *testing.T) {
 
 	// The command remains alive, so this output can only arrive through the
 	// periodic batch flush rather than the final EOF flush.
-	message := nextManagerMessage(t, messages)
+	message := nextManagerLifecycleMessage(t, messages)
 	if message.Type != "execution:output" {
 		t.Fatalf("message = %q, want execution:output", message.Type)
 	}
@@ -400,7 +410,7 @@ func TestManagerFlushesOutputWhenBufferReachesThreshold(t *testing.T) {
 		}
 	}
 
-	message := nextManagerMessage(t, messages)
+	message := nextManagerLifecycleMessage(t, messages)
 	if message.Type != "execution:output" {
 		t.Fatalf("message = %q, want execution:output", message.Type)
 	}
