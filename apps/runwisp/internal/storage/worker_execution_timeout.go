@@ -55,7 +55,7 @@ func (db *SQLiteDatabase) FailStaleWorkerExecutions(ctx context.Context, workerI
 	}
 	for i := range stale {
 		result, err := tx.ExecContext(ctx, `UPDATE worker_executions
-			SET status='failed', finished_at_ms=?, error=?, completion_status='failed', updated_at_ms=?
+			SET status='failed', finished_at_ms=?, error=?, completion_status='failed', completion_last_output_sequence=last_output_sequence, updated_at_ms=?
 			WHERE worker_id=? AND run_id=? AND status='running'
 				AND last_heartbeat_at_ms IS NOT NULL AND last_heartbeat_at_ms <= ?
 				AND EXISTS (SELECT 1 FROM workers w WHERE w.worker_id=? AND w.session_id=? AND w.status='online')`,
