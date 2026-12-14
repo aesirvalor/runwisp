@@ -352,6 +352,18 @@ func (scheduler *Scheduler) SetLocation(location *time.Location, tasks map[strin
 			warnings = append(warnings, fmt.Sprintf("failed to schedule %s: %v", name, err))
 		}
 	}
+	// External schedules without an explicit timezone follow the daemon's
+	// timezone too. Re-register them on the same cron engine after the
+	// location changes, preserving their callbacks and stable identifiers.
+	for _, id := range slices.Sorted(maps.Keys(scheduler.externalSchedules)) {
+		external := scheduler.externalSchedules[id]
+		scheduler.cron.Remove(external.entryID)
+		delete(scheduler.externalSchedules, id)
+		delete(scheduler.externalFiredTicks, id)
+		if err := scheduler.addExternalScheduleLocked(id, external.spec, external.fire); err != nil {
+			warnings = append(warnings, fmt.Sprintf("failed to reschedule external schedule %s: %v", id, err))
+		}
+	}
 	scheduler.jitterPlans = make(map[string]jitterPlan)
 	scheduler.computeJitterPlans()
 	return warnings
