@@ -343,6 +343,13 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 	timer := time.NewTimer(time.Until(deadline.at))
 	defer timer.Stop()
 
+	heartbeatInterval := 15 * time.Second
+	if dispatch.HeartbeatIntervalMs > 0 {
+		heartbeatInterval = time.Duration(dispatch.HeartbeatIntervalMs) * time.Millisecond
+	}
+	heartbeatTicker := time.NewTicker(heartbeatInterval)
+	defer heartbeatTicker.Stop()
+
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- command.Wait() }()
 
@@ -368,6 +375,12 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 			// End the process group before waiting for both output readers.
 			killProcessTree(command)
 			finished = true
+		case <-heartbeatTicker.C:
+			// The supervisor heartbeat is independent of child output. It
+			// reports supervisor progress even while the script is silent.
+			m.sendEnvelope("execution:heartbeat", workerprotocol.WorkerExecutionHeartbeat{
+				RunID: dispatch.RunID, SentAtMs: time.Now().UnixMilli(),
+			})
 		case <-timer.C:
 			status = RunStatusTimedOut
 			message = string(deadline.reason)
