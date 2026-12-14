@@ -12,6 +12,7 @@ import (
 )
 
 const maxWorkerOutputChunkBytes = 64 << 10
+const workerExecutionHeartbeatTimeout = 6 * time.Hour
 
 var (
 	ErrWorkerExecutionNotFound = errors.New("worker execution not found")
@@ -315,10 +316,14 @@ func (db *SQLiteDatabase) UpdateWorkerExecutionHeartbeat(ctx context.Context, wo
 	if workerID == "" || runID == "" || sentAt.IsZero() {
 		return fmt.Errorf("worker ID, run ID, and heartbeat timestamp are required")
 	}
+	now := time.Now().UTC()
+	cutoff := now.Add(-workerExecutionHeartbeatTimeout).UnixMilli()
+	sentAtMs := sentAt.UTC().UnixMilli()
 	result, err := db.db.ExecContext(ctx, `UPDATE worker_executions
-		SET last_heartbeat_at_ms=?, updated_at_ms=?
-		WHERE worker_id=? AND run_id=? AND status='running'`,
-		sentAt.UTC().UnixMilli(), time.Now().UTC().UnixMilli(), workerID, runID)
+		SET last_heartbeat_at_ms=MAX(COALESCE(last_heartbeat_at_ms, ?), ?), updated_at_ms=?
+		WHERE worker_id=? AND run_id=? AND status='running'
+			AND (last_heartbeat_at_ms IS NULL OR last_heartbeat_at_ms > ?)`,
+		sentAtMs, sentAtMs, now.UnixMilli(), workerID, runID, cutoff)
 	if err != nil {
 		return err
 	}
@@ -334,6 +339,12 @@ func (db *SQLiteDatabase) UpdateWorkerExecutionHeartbeat(ctx context.Context, wo
 		return err
 	}
 	if isWorkerExecutionTerminal(rec.Status) || rec.Status == "completing" {
+		return nil
+	}
+	// A heartbeat received after the six-hour deadline must not revive the
+	// execution. The session timeout sweep will persist the terminal failure.
+	if rec.Status == "running" && rec.LastHeartbeatAt != nil &&
+		!rec.LastHeartbeatAt.After(now.Add(-workerExecutionHeartbeatTimeout)) {
 		return nil
 	}
 	return ErrWorkerExecutionState
