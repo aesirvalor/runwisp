@@ -22,7 +22,7 @@ type sessionReadResult struct {
 }
 
 // InventoryFunc returns the worker's complete current execution inventory.
-// It must not block; the heartbeat loop calls it once per heartbeat.
+// It is sampled at the session reconciliation barrier.
 type InventoryFunc func() []workerprotocol.WorkerExecutionRef
 
 // ControllerShutdownError reports a controller-requested session shutdown.
@@ -76,10 +76,7 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		}
 	}()
 
-	heartbeatInterval := time.Duration(c.Welcome.HeartbeatIntervalMs) * time.Millisecond
 	controllerTimeout := time.Duration(c.Welcome.HeartbeatTimeoutMs) * time.Millisecond
-	ticker := time.NewTicker(heartbeatInterval)
-	defer ticker.Stop()
 
 	// The Controller must send controller:ping frames often enough to stay
 	// within heartbeatTimeoutMs. Any valid inbound session frame proves that
@@ -114,13 +111,10 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 		}
 	}
 
-	// This second snapshot marks the end of the initial replay pass. Output
-	// beyond the first page continues as cumulative ACKs arrive; the Controller
-	// keeps completing runs pending until their promised final sequence arrives.
-	// The first heartbeat remains early so a large replay does not look idle.
-	if err := c.sendHeartbeat(ctx, inventory()); err != nil {
+	// This one-time inventory is the reconciliation barrier, sent after replay.
+	if err := c.sendSessionReady(ctx, inventory()); err != nil {
 		_ = c.Close()
-		return fmt.Errorf("send reconciled worker heartbeat: %w", err)
+		return fmt.Errorf("send worker session-ready inventory: %w", err)
 	}
 
 	for {
@@ -152,11 +146,6 @@ func (c *Connection) Run(ctx context.Context, inventory InventoryFunc) error {
 			// the configured liveness deadline and the lifecycle can reconnect.
 			_ = c.Conn.CloseNow()
 			return fmt.Errorf("controller heartbeat timeout: no controller messages received within %s", controllerTimeout)
-		case <-ticker.C:
-			if err := c.sendHeartbeat(ctx, inventory()); err != nil {
-				_ = c.Close()
-				return fmt.Errorf("send worker heartbeat: %w", err)
-			}
 		}
 	}
 }
@@ -174,6 +163,16 @@ func (c *Connection) sendHeartbeat(ctx context.Context, active []workerprotocol.
 		ActiveExecutions: active,
 	}
 	return c.writeEnvelope(ctx, "worker:heartbeat", heartbeat)
+}
+
+func (c *Connection) sendSessionReady(ctx context.Context, active []workerprotocol.WorkerExecutionRef) error {
+	if active == nil {
+		active = []workerprotocol.WorkerExecutionRef{}
+	}
+	return c.writeEnvelope(ctx, "worker:session:ready", workerprotocol.WorkerSessionReady{
+		BootID: c.BootID, SentAtMs: time.Now().UnixMilli(),
+		ActiveCount: len(active), Capacity: c.Concurrency, ActiveExecutions: active,
+	})
 }
 
 func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) error {
