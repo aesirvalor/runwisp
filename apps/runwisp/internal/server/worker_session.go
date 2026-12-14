@@ -33,10 +33,35 @@ const (
 	workerExecutionTimeoutCheckInterval = time.Minute
 )
 
+type workerSessionConn struct {
+	sessionID string
+	conn      *websocket.Conn
+}
+
 type workerReadResult struct {
 	messageType websocket.MessageType
 	payload     []byte
 	err         error
+}
+
+func (srv *Server) setWorkerSession(workerID, sessionID string, conn *websocket.Conn) {
+	srv.workerSessionsMu.Lock()
+	srv.workerSessions[workerID] = &workerSessionConn{sessionID: sessionID, conn: conn}
+	srv.workerSessionsMu.Unlock()
+}
+
+func (srv *Server) workerSession(workerID string) *workerSessionConn {
+	srv.workerSessionsMu.RLock()
+	defer srv.workerSessionsMu.RUnlock()
+	return srv.workerSessions[workerID]
+}
+
+func (srv *Server) removeWorkerSession(workerID, sessionID string) {
+	srv.workerSessionsMu.Lock()
+	defer srv.workerSessionsMu.Unlock()
+	if current := srv.workerSessions[workerID]; current != nil && current.sessionID == sessionID {
+		delete(srv.workerSessions, workerID)
+	}
 }
 
 func offeredWorkerSubprotocol(r *http.Request) bool {
@@ -189,6 +214,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		_ = srv.workerDB.DisconnectWorker(context.Background(), credential.WorkerID, sessionID, "welcome_write_failed", time.Now().UTC())
 		return
 	}
+	srv.setWorkerSession(credential.WorkerID, sessionID, conn)
 	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID, bootChanged)
 }
 
@@ -239,6 +265,7 @@ func writeWorkerEnvelope(conn *websocket.Conn, messageType string, data any) err
 
 func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, credentialID, sessionID, bootID string, bootChanged bool) {
 	reason := "disconnected"
+	defer srv.removeWorkerSession(workerID, sessionID)
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
