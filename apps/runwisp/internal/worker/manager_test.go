@@ -82,8 +82,8 @@ func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 			}
 		}
 	}
-	if !seen["execution:accepted"] || !seen["execution:started"] || !seen["execution:output"] {
-		t.Fatalf("missing lifecycle/output messages: %+v", seen)
+	if !seen["execution:accepted"] || !seen["execution:started"] || !seen["execution:heartbeat"] || !seen["execution:output"] {
+		t.Fatalf("missing lifecycle/heartbeat/output messages: %+v", seen)
 	}
 	record, err := store.GetRun(context.Background(), dispatch.RunID)
 	if err != nil { t.Fatal(err) }
