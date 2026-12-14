@@ -90,6 +90,8 @@ type Server struct {
 	// route that accepts one so they all feed and honour one lockout.
 	apiTokenFailures         *failureLimiter
 	workerCredentialFailures *failureLimiter
+	workerSessionsMu sync.RWMutex
+	workerSessions   map[string]*workerSessionConn
 	proxyWarn                sync.Once // resolveClientIP's once-only untrusted-proxy warning
 	httpServer               *http.Server
 	unixServer               *http.Server
@@ -267,8 +269,12 @@ func New(opts Options) (*Server, error) {
 	s.logins = newLoginThrottle(time.Now)
 	s.apiTokenFailures = newFailureLimiter("API token")
 	s.workerCredentialFailures = newFailureLimiter("worker credential")
+	s.workerSessions = make(map[string]*workerSessionConn)
 	if err := s.setupRoutes(); err != nil {
 		return nil, fmt.Errorf("setup routes: %w", err)
+	}
+	if err := s.restoreWorkerExecutionSchedules(context.Background()); err != nil {
+		return nil, fmt.Errorf("restore worker execution schedules: %w", err)
 	}
 	return s, nil
 }
