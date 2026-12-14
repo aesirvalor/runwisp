@@ -42,6 +42,12 @@ func TestWorkerExecutionPersistenceAndOutputOrdering(t *testing.T) {
 
 	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "run-1", "task-1", now.Add(2*time.Second)))
 	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "run-1", "task-1", now.Add(3*time.Second)))
+	heartbeatAt := now.Add(3500 * time.Millisecond)
+	require.NoError(t, db.UpdateWorkerExecutionHeartbeat(ctx, "worker-1", "run-1", heartbeatAt))
+	rec, err = db.GetWorkerExecution(ctx, "worker-1", "run-1")
+	require.NoError(t, err)
+	require.NotNil(t, rec.LastHeartbeatAt)
+	require.Equal(t, heartbeatAt, *rec.LastHeartbeatAt)
 
 	ack, err := db.AppendWorkerExecutionOutput(ctx, "worker-1", "run-1", "task-1",
 		WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello\n"}, now.Add(4*time.Second))
@@ -83,6 +89,11 @@ func TestWorkerExecutionPersistenceAndOutputOrdering(t *testing.T) {
 	}, chunks)
 	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "run-1", "task-1", "succeeded",
 		now.Add(6*time.Second), &exitCode, "", 1))
+	// Delayed heartbeats must not alter a completed execution.
+	require.NoError(t, db.UpdateWorkerExecutionHeartbeat(ctx, "worker-1", "run-1", now.Add(8*time.Second)))
+	rec, err = db.GetWorkerExecution(ctx, "worker-1", "run-1")
+	require.NoError(t, err)
+	require.Equal(t, heartbeatAt, *rec.LastHeartbeatAt)
 }
 
 func TestWorkerExecutionRejectsDispatchAndRecordsWorkerRejection(t *testing.T) {
