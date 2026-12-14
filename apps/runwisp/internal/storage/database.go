@@ -110,6 +110,11 @@ type WorkerRepository interface {
 	GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error)
 	ListWorkerExecutionOutput(ctx context.Context, workerID, runID string, afterSequence int64, limit int) ([]WorkerExecutionOutputChunk, error)
 	ReconcileWorkerExecutions(ctx context.Context, workerID string, active []WorkerExecutionRecord, bootChanged bool, now time.Time) (int64, error)
+	CreateWorkerExecutionDefinition(ctx context.Context, definition WorkerExecutionDefinition, now time.Time) error
+	GetWorkerExecutionDefinition(ctx context.Context, executionID string) (*WorkerExecutionDefinition, error)
+	ListWorkerExecutionDefinitions(ctx context.Context) ([]WorkerExecutionDefinition, error)
+	UpdateWorkerExecutionDefinition(ctx context.Context, definition WorkerExecutionDefinition, now time.Time) error
+	DeleteWorkerExecutionDefinition(ctx context.Context, executionID string) error
 }
 
 // PendingLogUploadRepository records the station executions whose log still
