@@ -71,6 +71,26 @@ func TestFailStaleWorkerExecutionsUsesLastHeartbeatAndSixHourBoundary(t *testing
 	require.Empty(t, failed)
 }
 
+func TestLateExecutionHeartbeatDoesNotReviveStaleRun(t *testing.T) {
+	db, ctx, createdAt, sessionID := setupExecutionTimeoutTest(t)
+	now := time.Now().UTC()
+	staleHeartbeat := now.Add(-workerExecutionHeartbeatTimeout - time.Second)
+	createRunningTimeoutTestExecution(t, db, ctx, "late-heartbeat", createdAt, &staleHeartbeat)
+
+	// Receiving a late heartbeat must not move the stale timestamp forward.
+	require.NoError(t, db.UpdateWorkerExecutionHeartbeat(ctx, "worker-1", "late-heartbeat", now))
+	record, err := db.GetWorkerExecution(ctx, "worker-1", "late-heartbeat")
+	require.NoError(t, err)
+	require.Equal(t, "running", record.Status)
+	require.NotNil(t, record.LastHeartbeatAt)
+	require.Equal(t, staleHeartbeat.UnixMilli(), record.LastHeartbeatAt.UnixMilli())
+
+	failed, err := db.FailStaleWorkerExecutions(ctx, "worker-1", sessionID, now.Add(-workerExecutionHeartbeatTimeout), now)
+	require.NoError(t, err)
+	require.Len(t, failed, 1)
+	require.Equal(t, "late-heartbeat", failed[0].RunID)
+}
+
 func TestFailStaleWorkerExecutionsRequiresOnlineMatchingSession(t *testing.T) {
 	t.Run("offline worker", func(t *testing.T) {
 		db, ctx, now, sessionID := setupExecutionTimeoutTest(t)
