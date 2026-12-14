@@ -264,7 +264,6 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 	defer ticker.Stop()
 	watchdog := time.NewTimer(workerHeartbeatTimeout)
 	defer watchdog.Stop()
-	heartbeatCount := 0
 	reconciled := false
 
 	for {
@@ -282,9 +281,11 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 			})
 			return
 		case <-ticker.C:
-			ping := workerprotocol.ControllerPing{Nonce: ulid.Make().String(), SentAtMs: time.Now().UnixMilli()}
-			if err := writeWorkerEnvelope(conn, "controller:ping", ping); err != nil {
-				reason = "write_failed"
+			pingCtx, cancelPing := context.WithTimeout(parent, workerWriteTimeout)
+			err := conn.Ping(pingCtx)
+			cancelPing()
+			if err != nil {
+				reason = "transport_ping_failed"
 				return
 			}
 		case <-watchdog.C:
@@ -400,19 +401,20 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_completion_ack_failed"
 					return
 				}
-			case "worker:heartbeat":
-				var heartbeat workerprotocol.WorkerHeartbeat
-				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &heartbeat) != nil || heartbeat.ActiveExecutions == nil || !validWorkerHeartbeat(heartbeat, bootID) {
-					reason = "invalid_heartbeat"
+			case "worker:session:ready":
+				var ready workerprotocol.WorkerSessionReady
+				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &ready) != nil ||
+					ready.ActiveExecutions == nil || !validWorkerSessionReady(ready, bootID) || reconciled {
+					reason = "invalid_session_ready"
 					return
 				}
-				active := make([]storage.WorkerExecutionRecord, 0, len(heartbeat.ActiveExecutions))
-				for _, execution := range heartbeat.ActiveExecutions {
+				active := make([]storage.WorkerExecutionRecord, 0, len(ready.ActiveExecutions))
+				for _, execution := range ready.ActiveExecutions {
 					active = append(active, storage.WorkerExecutionRecord{ExecutionID: execution.ExecutionID, Status: execution.Status})
 				}
 				if err := srv.workerDB.UpdateWorkerHeartbeat(
 					parent, workerID, credentialID, sessionID, bootID,
-					heartbeat.ActiveCount, heartbeat.Capacity, active, time.Now().UTC(),
+					ready.ActiveCount, ready.Capacity, active, time.Now().UTC(),
 				); err != nil {
 					if errors.Is(err, storage.ErrWorkerCredentialInvalid) {
 						reason = "credential_revoked"
@@ -422,25 +424,13 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					}
 					return
 				}
-				heartbeatCount++
-				// The Worker sends one heartbeat before its initial outbox
-				// replay pass and a second after that pass. Reconcile only after
-				// the second snapshot so replayed lifecycle reports are applied first.
-				if heartbeatCount >= 2 && !reconciled {
-					if _, err := srv.workerDB.ReconcileWorkerExecutions(
-						parent, workerID, active, bootChanged, time.Now().UTC(),
-					); err != nil {
-						reason = "execution_reconciliation_failed"
-						return
-					}
-					reconciled = true
-				}
-			case "worker:pong":
-				var pong workerprotocol.WorkerPong
-				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &pong) != nil || pong.Nonce == "" || pong.SentAtMs <= 0 {
-					reason = "invalid_pong"
+				if _, err := srv.workerDB.ReconcileWorkerExecutions(
+					parent, workerID, active, bootChanged, time.Now().UTC(),
+				); err != nil {
+					reason = "execution_reconciliation_failed"
 					return
 				}
+				reconciled = true
 			case "worker:goodbye":
 				var goodbye workerprotocol.WorkerGoodbye
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &goodbye) != nil {
@@ -462,6 +452,29 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 			}
 		}
 	}
+}
+
+func validWorkerSessionReady(ready workerprotocol.WorkerSessionReady, bootID string) bool {
+	if ready.BootID != bootID || ready.SentAtMs <= 0 ||
+		ready.ActiveCount < 0 || ready.ActiveCount > 1024 ||
+		ready.Capacity < 1 || ready.Capacity > 1024 ||
+		ready.ActiveCount > ready.Capacity ||
+		len(ready.ActiveExecutions) > 1024 ||
+		ready.ActiveCount != len(ready.ActiveExecutions) {
+		return false
+	}
+	seen := make(map[string]struct{}, len(ready.ActiveExecutions))
+	for _, execution := range ready.ActiveExecutions {
+		if execution.ExecutionID == "" || len(execution.ExecutionID) > 128 ||
+			execution.Status == "" || len(execution.Status) > 32 {
+			return false
+		}
+		if _, exists := seen[execution.ExecutionID]; exists {
+			return false
+		}
+		seen[execution.ExecutionID] = struct{}{}
+	}
+	return true
 }
 
 func validWorkerHeartbeat(heartbeat workerprotocol.WorkerHeartbeat, bootID string) bool {
