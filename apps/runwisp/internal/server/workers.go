@@ -206,6 +206,7 @@ func (srv *Server) registerWorkerManagementRoutes(api huma.API) {
 		Summary: "Revoke a worker credential", Tags: []string{"Workers"},
 		DefaultStatus: http.StatusNoContent,
 	}, srv.humaRevokeWorkerCredential)
+	srv.registerWorkerExecutionDefinitionRoutes(api)
 }
 
 // registerWorkerSocketRoute keeps worker authentication separate from the
