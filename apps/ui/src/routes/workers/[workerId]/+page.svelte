@@ -37,7 +37,7 @@
     let credentialError = $state<string | null>(null);
     let copiedToken = $state(false);
 
-    type WorkerRun = Awaited<ReturnType<typeof workersApi.getRuns>>["items"][number];
+    type WorkerRun = NonNullable<Awaited<ReturnType<typeof workersApi.getRuns>>["items"]>[number];
     let runHistory = $state<WorkerRun[]>([]);
     let nextRunsOffset = $state<number | null>(null);
     let loadingOlderRuns = $state(false);
