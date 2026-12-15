@@ -269,6 +269,26 @@ export const workersApi = {
         });
         return unwrap(data).items ?? [];
     },
+
+    getCredentials: async (workerId: string) => {
+        const { data } = await apiClient.GET("/api/workers/{workerId}/credentials", {
+            params: { path: { workerId } },
+        });
+        return unwrap(data).items ?? [];
+    },
+
+    createCredential: async (workerId: string) => {
+        const { data } = await apiClient.POST("/api/workers/{workerId}/credentials", {
+            params: { path: { workerId } },
+        });
+        return unwrap(data);
+    },
+
+    revokeCredential: async (workerId: string, credentialId: string): Promise<void> => {
+        await apiClient.DELETE("/api/workers/{workerId}/credentials/{credentialId}", {
+            params: { path: { workerId, credentialId } },
+        });
+    },
 };
 
 export const systemApi = {
