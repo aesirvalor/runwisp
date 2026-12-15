@@ -4,7 +4,7 @@
 <script lang="ts">
     import { resolve } from "$app/paths";
     import { page } from "$app/stores";
-    import { ArrowLeft, Copy, KeyRound, Plus, Server, Trash2 } from "@lucide/svelte";
+    import { ArrowLeft, Copy, KeyRound, Plus, Server, Trash } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
     import { workersApi } from "$lib/api";
@@ -284,7 +284,7 @@
                                         disabled={revokingCredentialId !== null}
                                         class="inline-flex items-center gap-2 rounded-[3px] border border-danger/40 px-3 py-2 text-sm text-danger transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50"
                                     >
-                                        <Trash2 size={16} />
+                                        <Trash size={16} />
                                         {revokingCredentialId === credential.id ? "Revoking…" : "Revoke"}
                                     </button>
                                 {/if}
