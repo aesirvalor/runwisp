@@ -270,6 +270,13 @@ export const workersApi = {
         return unwrap(data).items ?? [];
     },
 
+    getRuns: async (workerId: string, limit = 50, offset = 0) => {
+        const { data } = await apiClient.GET("/api/workers/{workerId}/runs", {
+            params: { path: { workerId }, query: { limit, offset } },
+        });
+        return unwrap(data);
+    },
+
     getCredentials: async (workerId: string) => {
         const { data } = await apiClient.GET("/api/workers/{workerId}/credentials", {
             params: { path: { workerId } },
