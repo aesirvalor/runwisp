@@ -111,6 +111,7 @@ type WorkerRepository interface {
 	CompleteWorkerExecution(ctx context.Context, workerID, runID, taskID, status string, finishedAt time.Time, exitCode *int, message string, lastOutputSequence int64) error
 	GetWorkerExecution(ctx context.Context, workerID, runID string) (*WorkerExecution, error)
 	ListWorkerExecutions(ctx context.Context, workerID string, limit, offset int) ([]WorkerExecution, error)
+	ListWorkerExecutionsFiltered(ctx context.Context, workerID string, limit, offset int, from, to *time.Time) ([]WorkerExecution, error)
 	ListWorkerExecutionOutput(ctx context.Context, workerID, runID string, afterSequence int64, limit int) ([]WorkerExecutionOutputChunk, error)
 	ReconcileWorkerExecutions(ctx context.Context, workerID string, active []WorkerExecutionRecord, bootChanged bool, now time.Time) (int64, error)
 	CreateWorkerExecutionDefinition(ctx context.Context, definition WorkerExecutionDefinition, now time.Time) error
