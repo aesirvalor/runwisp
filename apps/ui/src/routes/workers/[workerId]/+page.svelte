@@ -12,6 +12,10 @@
 
     const workerId = $derived($page.params.workerId);
     const workerData = new AsyncData(async () => {
+        if (!workerId) {
+            throw new Error("Worker ID is missing from the route.");
+        }
+
         const [worker, executions] = await Promise.all([
             workersApi.getById(workerId),
             workersApi.getExecutionDefinitions(workerId),
