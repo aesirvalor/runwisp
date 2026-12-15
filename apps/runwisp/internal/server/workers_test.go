@@ -520,3 +520,52 @@ func TestWorkerCompletionReplayCanRecoverLostAcceptanceAndStart(t *testing.T) {
 	require.Equal(t, "interrupted", record.Status)
 	require.NotContains(t, record.Error, "process restarted")
 }
+
+
+func TestRevokingActiveWorkerCredentialClosesItsSession(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	token := "rwk_active_session_revoke"
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(context.Background(), "worker-revoke", "credential-revoke", "worker", sha256.Sum256([]byte(token)), now))
+
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+	httpServer := httptest.NewServer(s.router)
+	defer httpServer.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws", &websocket.DialOptions{
+		HTTPHeader: headers, Subprotocols: []string{workerSubprotocol},
+	})
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	hello, err := json.Marshal(workerprotocol.WorkerHello{
+		WorkerID: "worker-revoke", BootID: "boot-revoke", Version: "1.0.0", Os: "linux", Arch: "amd64",
+		Host: "worker", Concurrency: 1, Capabilities: []string{},
+	})
+	require.NoError(t, err)
+	frame, err := json.Marshal(workerprotocol.WorkerEnvelope{Type: "worker:hello", Data: hello})
+	require.NoError(t, err)
+	require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	_, payload, err := conn.Read(ctx)
+	require.NoError(t, err)
+	var welcome workerprotocol.WorkerEnvelope
+	require.NoError(t, json.Unmarshal(payload, &welcome))
+	require.Equal(t, "controller:welcome", welcome.Type)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/workers/worker-revoke/credentials/credential-revoke", nil)
+	w := httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+	_, _, err = conn.Read(ctx)
+	require.Error(t, err, "revoking the credential must close its active WebSocket session")
+	require.Eventually(t, func() bool {
+		worker, getErr := workerDB.GetWorker(context.Background(), "worker-revoke")
+		return getErr == nil && worker.Status == "offline"
+	}, time.Second, 10*time.Millisecond)
+}
