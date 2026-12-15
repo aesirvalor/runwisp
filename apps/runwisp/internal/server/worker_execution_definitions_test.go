@@ -145,3 +145,23 @@ func TestWorkerExecutionDefinitionCannotEnableWithoutScheduler(t *testing.T) {
 		`{"name":"Backup","cron":"0 2 * * *","command":"echo backup","enabled":false}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }
+
+
+func TestWorkerExecutionRunNowRejectsOfflineWorker(t *testing.T) {
+	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
+
+	w := workerExecutionDefinitionRequest(t, srv, http.MethodPost, "/api/workers/worker-1/executions",
+		`{"name":"Manual backup","cron":"0 2 * * *","command":"echo backup","enabled":false}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var created WorkerExecutionDefinitionResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+
+	w = workerExecutionDefinitionRequest(t, srv, http.MethodPost,
+		"/api/workers/worker-1/executions/"+created.ID+"/run", "")
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "assigned worker is offline")
+
+	executions, err := srv.workerDB.ListWorkerExecutions(context.Background(), "worker-1", 0, 10)
+	require.NoError(t, err)
+	require.Empty(t, executions, "offline Run Now must not create or queue a run")
+}
