@@ -55,8 +55,6 @@ var AllEventTypes = []EventType{
 	EventLogDiskPressure,
 	EventServiceFatal,
 	EventWorkerExecutionUpdated,
-	EventWorkerExecutionHeartbeat,
-	EventWorkerExecutionOutput,
 }
 
 // EventData is a sealed-union marker; the eventData() method exists only to constrain
