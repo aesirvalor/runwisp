@@ -9,6 +9,7 @@
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
     import { workersApi } from "$lib/api";
     import { AsyncData } from "$lib/utils/async-data.svelte";
+    import { SvelteDate } from "svelte/reactivity";
 
     const workerId = $derived($page.params.workerId);
     const workerData = new AsyncData(async () => {
@@ -82,24 +83,24 @@
     });
 
     function localDayStart(date: Date): Date {
-        return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        return new SvelteDate(date.getFullYear(), date.getMonth(), date.getDate());
     }
 
     function getRunDateBounds(): { from?: string; to?: string } {
-        const today = localDayStart(new Date());
-        const tomorrow = new Date(today);
+        const today = localDayStart(new SvelteDate());
+        const tomorrow = new SvelteDate(today);
         tomorrow.setDate(tomorrow.getDate() + 1);
 
         if (runDateFilter === "today") {
             return { from: today.toISOString(), to: tomorrow.toISOString() };
         }
         if (runDateFilter === "yesterday") {
-            const yesterday = new Date(today);
+            const yesterday = new SvelteDate(today);
             yesterday.setDate(yesterday.getDate() - 1);
             return { from: yesterday.toISOString(), to: today.toISOString() };
         }
         if (runDateFilter === "7d") {
-            const sevenDaysAgo = new Date(today);
+            const sevenDaysAgo = new SvelteDate(today);
             sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
             return { from: sevenDaysAgo.toISOString(), to: tomorrow.toISOString() };
         }
