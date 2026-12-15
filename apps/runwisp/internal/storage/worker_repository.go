@@ -53,6 +53,15 @@ type WorkerCredentialRecord struct {
 	Revoked  bool
 }
 
+// WorkerCredentialInfo is safe credential audit metadata. It never contains
+// token material or its stored hash.
+type WorkerCredentialInfo struct {
+	ID         string
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+	RevokedAt  *time.Time
+}
+
 var ErrWorkerNotFound = errors.New("worker not found")
 var ErrWorkerCredentialInvalid = errors.New("invalid worker credential")
 var ErrWorkerSessionStale = errors.New("worker session is no longer current")
@@ -84,6 +93,44 @@ func (db *SQLiteDatabase) CreateWorkerCredential(ctx context.Context, workerID, 
 	}
 	_, err := db.db.ExecContext(ctx, `INSERT INTO worker_credentials (credential_id, worker_id, token_hash, created_at) VALUES (?, ?, ?, ?)`, credentialID, workerID, tokenHash[:], now.UTC())
 	return err
+}
+
+// ListWorkerCredentials returns audit metadata for a worker's credentials.
+// Revoked credentials remain visible so operators can audit rotation history.
+func (db *SQLiteDatabase) ListWorkerCredentials(ctx context.Context, workerID string) ([]WorkerCredentialInfo, error) {
+	if workerID == "" {
+		return nil, fmt.Errorf("worker id is required")
+	}
+	var exists int
+	if err := db.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workers WHERE worker_id=?)`, workerID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists == 0 {
+		return nil, ErrWorkerNotFound
+	}
+	rows, err := db.db.QueryContext(ctx, `SELECT credential_id, created_at, last_used_at, revoked_at FROM worker_credentials WHERE worker_id=? ORDER BY created_at DESC, credential_id DESC`, workerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]WorkerCredentialInfo, 0)
+	for rows.Next() {
+		var item WorkerCredentialInfo
+		var lastUsed, revoked sql.NullTime
+		if err := rows.Scan(&item.ID, &item.CreatedAt, &lastUsed, &revoked); err != nil {
+			return nil, err
+		}
+		if lastUsed.Valid {
+			t := lastUsed.Time
+			item.LastUsedAt = &t
+		}
+		if revoked.Valid {
+			t := revoked.Time
+			item.RevokedAt = &t
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 // AuthenticateWorkerCredential resolves a presented token hash to a worker.
