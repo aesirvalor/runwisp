@@ -270,6 +270,43 @@ export const workersApi = {
         return unwrap(data).items ?? [];
     },
 
+    createExecutionDefinition: async (
+        workerId: string,
+        input: { name: string; cron: string; command: string; enabled: boolean },
+    ) => {
+        const { data } = await apiClient.POST("/api/workers/{workerId}/executions", {
+            params: { path: { workerId } },
+            body: input,
+        });
+        return unwrap(data);
+    },
+
+    updateExecutionDefinition: async (
+        workerId: string,
+        executionId: string,
+        input: { name: string; cron: string; command: string; enabled: boolean },
+    ) => {
+        const { data } = await apiClient.PUT("/api/workers/{workerId}/executions/{executionId}", {
+            params: { path: { workerId, executionId } },
+            body: input,
+        });
+        return unwrap(data);
+    },
+
+    deleteExecutionDefinition: async (workerId: string, executionId: string): Promise<void> => {
+        await apiClient.DELETE("/api/workers/{workerId}/executions/{executionId}", {
+            params: { path: { workerId, executionId } },
+        });
+    },
+
+    runExecutionNow: async (workerId: string, executionId: string) => {
+        const { data } = await apiClient.POST(
+            "/api/workers/{workerId}/executions/{executionId}/run",
+            { params: { path: { workerId, executionId } } },
+        );
+        return unwrap(data);
+    },
+
     getRuns: async (workerId: string, limit = 50, offset = 0) => {
         const { data } = await apiClient.GET("/api/workers/{workerId}/runs", {
             params: { path: { workerId }, query: { limit, offset } },
