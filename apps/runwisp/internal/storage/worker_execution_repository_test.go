@@ -278,3 +278,33 @@ func TestReconcileWorkerExecutionsMarksOldBootRunsInterrupted(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "succeeded", completed.Status)
 }
+
+
+func TestListWorkerExecutionsReturnsNewestFirstWithPagination(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), now))
+
+	for i, runID := range []string{"run-1", "run-2", "run-3"} {
+		_, created, err := db.CreateDispatchedWorkerExecution(ctx, "worker-1", runID, "task-1", "backup", now.Add(time.Duration(i)*time.Minute))
+		require.NoError(t, err)
+		require.True(t, created)
+	}
+	items, err := db.ListWorkerExecutions(ctx, "worker-1", 2, 0)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.Equal(t, "run-3", items[0].RunID)
+	require.Equal(t, "run-2", items[1].RunID)
+
+	items, err = db.ListWorkerExecutions(ctx, "worker-1", 2, 2)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "run-1", items[0].RunID)
+	require.Error(t, func() error {
+		_, err := db.ListWorkerExecutions(ctx, "worker-1", 201, 0)
+		return err
+	}())
+}
