@@ -4,7 +4,7 @@
 <script lang="ts">
     import { resolve } from "$app/paths";
     import { page } from "$app/stores";
-    import { ArrowLeft, Server } from "@lucide/svelte";
+    import { ArrowLeft, Copy, KeyRound, Plus, Server, Trash2 } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
     import { workersApi } from "$lib/api";
@@ -16,16 +16,77 @@
             throw new Error("Worker ID is missing from the route.");
         }
 
-        const [worker, executions] = await Promise.all([
+        const [worker, executions, credentials] = await Promise.all([
             workersApi.getById(workerId),
             workersApi.getExecutionDefinitions(workerId),
+            workersApi.getCredentials(workerId),
         ]);
-        return { worker, executions };
+        return { worker, executions, credentials };
     });
 
+    let newCredential = $state<{ credentialId: string; token: string } | null>(null);
+    let credentialBusy = $state(false);
+    let revokingCredentialId = $state<string | null>(null);
+    let credentialError = $state<string | null>(null);
+    let copiedToken = $state(false);
+
     $effect(() => {
-        if (workerId) void workerData.fetch();
+        if (workerId) {
+            newCredential = null;
+            credentialError = null;
+            void workerData.fetch();
+        }
     });
+
+    async function createCredential() {
+        if (!workerId || credentialBusy) return;
+        credentialBusy = true;
+        credentialError = null;
+        copiedToken = false;
+        try {
+            const credential = await workersApi.createCredential(workerId);
+            // The token is held only in component memory and is never fetched again.
+            newCredential = {
+                credentialId: credential.credentialId,
+                token: credential.token,
+            };
+            await workerData.fetch();
+        } catch (error) {
+            credentialError =
+                error instanceof Error ? error.message : "Failed to create credential.";
+        } finally {
+            credentialBusy = false;
+        }
+    }
+
+    async function copyCredentialToken() {
+        if (!newCredential) return;
+        try {
+            await navigator.clipboard.writeText(newCredential.token);
+            copiedToken = true;
+        } catch {
+            credentialError = "Could not access the clipboard. Copy the token manually.";
+        }
+    }
+
+    async function revokeCredential(credentialId: string) {
+        if (!workerId || revokingCredentialId) return;
+        if (!window.confirm("Revoke this credential? Workers using it will be disconnected.")) {
+            return;
+        }
+        revokingCredentialId = credentialId;
+        credentialError = null;
+        try {
+            await workersApi.revokeCredential(workerId, credentialId);
+            if (newCredential?.credentialId === credentialId) newCredential = null;
+            await workerData.fetch();
+        } catch (error) {
+            credentialError =
+                error instanceof Error ? error.message : "Failed to revoke credential.";
+        } finally {
+            revokingCredentialId = null;
+        }
+    }
 
     function formatDate(value: string | undefined): string {
         if (!value) return "Never";
@@ -133,6 +194,102 @@
                         <p class="mt-1 text-sm break-words text-on-surface">
                             {worker.capabilities.join(", ")}
                         </p>
+                    </div>
+                {/if}
+            </section>
+
+            <section class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="font-semibold text-on-surface">Credentials</h2>
+                        <p class="mt-1 text-sm text-on-surface-muted">
+                            Manage tokens used by workers to authenticate with this controller.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onclick={() => void createCredential()}
+                        disabled={credentialBusy}
+                        class="inline-flex items-center gap-2 rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        <Plus size={16} />
+                        {credentialBusy ? "Creating…" : "Create credential"}
+                    </button>
+                </div>
+
+                {#if credentialError}
+                    <p role="alert" class="rounded-[3px] border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
+                        {credentialError}
+                    </p>
+                {/if}
+
+                {#if newCredential}
+                    <div class="rounded-[3px] border border-warning/40 bg-surface-raised p-4">
+                        <div class="flex items-start gap-2">
+                            <KeyRound size={18} class="mt-0.5 shrink-0 text-warning" />
+                            <div class="min-w-0 flex-1">
+                                <h3 class="font-semibold text-on-surface">Copy this credential now</h3>
+                                <p class="mt-1 text-sm text-on-surface-muted">
+                                    This token is shown only once. Store it securely; it cannot be viewed again.
+                                </p>
+                            </div>
+                        </div>
+                        <code class="mt-3 block overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-all text-on-surface">{newCredential.token}</code>
+                        <div class="mt-3 flex flex-wrap items-center gap-3">
+                            <button
+                                type="button"
+                                onclick={() => void copyCredentialToken()}
+                                class="inline-flex items-center gap-2 rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface transition-colors hover:bg-surface-sunken"
+                            >
+                                <Copy size={16} />
+                                {copiedToken ? "Copied" : "Copy token"}
+                            </button>
+                            <button
+                                type="button"
+                                onclick={() => (newCredential = null)}
+                                class="text-sm text-on-surface-muted underline underline-offset-2 hover:text-on-surface"
+                            >
+                                Hide token
+                            </button>
+                        </div>
+                    </div>
+                {/if}
+
+                {#if credentials.length === 0}
+                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
+                        No credentials have been issued for this worker.
+                    </div>
+                {:else}
+                    <div class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised shadow-card">
+                        {#each credentials as credential (credential.id)}
+                            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline p-4 last:border-b-0">
+                                <div class="min-w-0">
+                                    <p class="font-mono text-xs break-all text-on-surface">{credential.id}</p>
+                                    <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-muted">
+                                        <span>Created: {formatDate(credential.createdAt)}</span>
+                                        <span>Last used: {formatDate(credential.lastUsedAt)}</span>
+                                        {#if credential.revokedAt}
+                                            <span>Revoked: {formatDate(credential.revokedAt)}</span>
+                                        {/if}
+                                    </div>
+                                </div>
+                                {#if credential.revokedAt}
+                                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                                        revoked
+                                    </span>
+                                {:else}
+                                    <button
+                                        type="button"
+                                        onclick={() => void revokeCredential(credential.id)}
+                                        disabled={revokingCredentialId !== null}
+                                        class="inline-flex items-center gap-2 rounded-[3px] border border-danger/40 px-3 py-2 text-sm text-danger transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        <Trash2 size={16} />
+                                        {revokingCredentialId === credential.id ? "Revoking…" : "Revoke"}
+                                    </button>
+                                {/if}
+                            </div>
+                        {/each}
                     </div>
                 {/if}
             </section>
