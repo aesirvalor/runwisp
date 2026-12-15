@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 <script lang="ts">
+    import { resolve } from "$app/paths";
     import { Server } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
@@ -41,7 +42,7 @@
             <div class="space-y-3">
                 {#each workersData.data ?? [] as worker (worker.id)}
                     <a
-                        href={"/workers/" + encodeURIComponent(worker.id)}
+                        href={resolve("/workers/[workerId]", { workerId: worker.id })}
                         class="block rounded-[3px] border border-outline bg-surface-raised p-4 shadow-card transition-colors hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     >
                         <div class="flex flex-wrap items-start justify-between gap-3">
