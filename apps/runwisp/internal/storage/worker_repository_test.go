@@ -151,7 +151,7 @@ func TestListWorkerCredentialsReturnsAuditMetadataOnly(t *testing.T) {
 	require.Equal(t, "credential-first", items[1].ID)
 	require.NotNil(t, items[1].LastUsedAt)
 	require.NotNil(t, items[1].RevokedAt)
-	require.Equal(t, now.Add(2*time.Minute), *items[1].RevokedAt)
+	require.True(t, now.Add(2*time.Minute).Equal(*items[1].RevokedAt))
 
 	_, err = db.ListWorkerCredentials(ctx, "worker-missing")
 	require.ErrorIs(t, err, ErrWorkerNotFound)
