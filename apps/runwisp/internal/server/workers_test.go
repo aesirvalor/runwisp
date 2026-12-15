@@ -526,7 +526,8 @@ func TestRevokingActiveWorkerCredentialClosesItsSession(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
 	token := "rwk_active_session_revoke"
 	now := time.Now().UTC()
-	require.NoError(t, workerDB.CreateWorker(context.Background(), "worker-revoke", "credential-revoke", "worker", sha256.Sum256([]byte(token)), now))
+	const credentialID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	require.NoError(t, workerDB.CreateWorker(context.Background(), "worker-revoke", credentialID, "worker", sha256.Sum256([]byte(token)), now))
 
 	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
 	httpServer := httptest.NewServer(s.router)
@@ -556,7 +557,7 @@ func TestRevokingActiveWorkerCredentialClosesItsSession(t *testing.T) {
 	require.NoError(t, json.Unmarshal(payload, &welcome))
 	require.Equal(t, "controller:welcome", welcome.Type)
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/workers/worker-revoke/credentials/credential-revoke", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/workers/worker-revoke/credentials/"+credentialID, nil)
 	w := httptest.NewRecorder()
 	addAuth(req, s)
 	s.router.ServeHTTP(w, req)
