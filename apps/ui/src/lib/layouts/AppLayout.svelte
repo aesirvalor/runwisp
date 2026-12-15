@@ -12,6 +12,7 @@
         PanelLeftClose,
         PanelLeftOpen,
         RadioTower,
+        Server,
         Search,
         ShieldOff,
         X,
@@ -311,6 +312,12 @@
                         activePage === "runs",
                         RotateCcwClock,
                         "All Runs",
+                    )}
+                    {@render navLink(
+                        resolve("/workers"),
+                        activePage === "workers",
+                        Server,
+                        "Workers",
                     )}
                 </nav>
 
