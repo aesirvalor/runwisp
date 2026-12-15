@@ -234,7 +234,10 @@
                 </div>
 
                 {#if credentialError}
-                    <p role="alert" class="rounded-[3px] border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
+                    <p
+                        role="alert"
+                        class="rounded-[3px] border border-danger/30 bg-danger-soft p-3 text-sm text-danger"
+                    >
                         {credentialError}
                     </p>
                 {/if}
@@ -244,13 +247,20 @@
                         <div class="flex items-start gap-2">
                             <KeyRound size={18} class="mt-0.5 shrink-0 text-warning" />
                             <div class="min-w-0 flex-1">
-                                <h3 class="font-semibold text-on-surface">Copy this credential now</h3>
+                                <h3 class="font-semibold text-on-surface">
+                                    Copy this credential now
+                                </h3>
                                 <p class="mt-1 text-sm text-on-surface-muted">
-                                    This token is shown only once. Store it securely; it cannot be viewed again.
+                                    This token is shown only once. Store it securely; it cannot be
+                                    viewed again.
                                 </p>
                             </div>
                         </div>
-                        <code class="mt-3 block overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-all text-on-surface">{newCredential.token}</code>
+                        <code
+                            class="mt-3 block overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-all text-on-surface"
+                        >
+                            {newCredential.token}
+                        </code>
                         <div class="mt-3 flex flex-wrap items-center gap-3">
                             <button
                                 type="button"
@@ -272,16 +282,26 @@
                 {/if}
 
                 {#if credentials.length === 0}
-                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
+                    <div
+                        class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted"
+                    >
                         No credentials have been issued for this worker.
                     </div>
                 {:else}
-                    <div class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised shadow-card">
+                    <div
+                        class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised shadow-card"
+                    >
                         {#each credentials as credential (credential.id)}
-                            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline p-4 last:border-b-0">
+                            <div
+                                class="flex flex-wrap items-center justify-between gap-3 border-b border-outline p-4 last:border-b-0"
+                            >
                                 <div class="min-w-0">
-                                    <p class="font-mono text-xs break-all text-on-surface">{credential.id}</p>
-                                    <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-muted">
+                                    <p class="font-mono text-xs break-all text-on-surface">
+                                        {credential.id}
+                                    </p>
+                                    <div
+                                        class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-muted"
+                                    >
                                         <span>Created: {formatDate(credential.createdAt)}</span>
                                         <span>Last used: {formatDate(credential.lastUsedAt)}</span>
                                         {#if credential.revokedAt}
@@ -290,7 +310,9 @@
                                     </div>
                                 </div>
                                 {#if credential.revokedAt}
-                                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                                    <span
+                                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
+                                    >
                                         revoked
                                     </span>
                                 {:else}
@@ -301,7 +323,9 @@
                                         class="inline-flex items-center gap-2 rounded-[3px] border border-danger/40 px-3 py-2 text-sm text-danger transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                         <Trash size={16} />
-                                        {revokingCredentialId === credential.id ? "Revoking…" : "Revoke"}
+                                        {revokingCredentialId === credential.id
+                                            ? "Revoking…"
+                                            : "Revoke"}
                                     </button>
                                 {/if}
                             </div>
@@ -318,22 +342,30 @@
                             The latest execution runs assigned to this worker
                         </p>
                     </div>
-                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                    <span
+                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
+                    >
                         {runs.length}
                     </span>
                 </div>
 
                 {#if runs.length === 0}
-                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
+                    <div
+                        class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted"
+                    >
                         No execution runs have been recorded for this worker yet.
                     </div>
                 {:else}
-                    <div class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised shadow-card">
+                    <div
+                        class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised shadow-card"
+                    >
                         {#each runs as run (run.runId)}
                             <article class="space-y-3 border-b border-outline p-4 last:border-b-0">
                                 <div class="flex flex-wrap items-start justify-between gap-3">
                                     <div class="min-w-0">
-                                        <h3 class="font-semibold text-on-surface">{run.executionName}</h3>
+                                        <h3 class="font-semibold text-on-surface">
+                                            {run.executionName}
+                                        </h3>
                                         <a
                                             href={resolve("/workers/[workerId]/runs/[runId]", {
                                                 workerId: worker.id,
@@ -344,7 +376,9 @@
                                             {run.runId}
                                         </a>
                                     </div>
-                                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface">
+                                    <span
+                                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface"
+                                    >
                                         {run.status}
                                     </span>
                                 </div>
@@ -352,15 +386,21 @@
                                 <div class="grid gap-3 text-sm sm:grid-cols-3">
                                     <div>
                                         <p class="text-xs text-on-surface-faint">Dispatched</p>
-                                        <p class="mt-1 text-on-surface">{formatDate(run.dispatchedAt)}</p>
+                                        <p class="mt-1 text-on-surface">
+                                            {formatDate(run.dispatchedAt)}
+                                        </p>
                                     </div>
                                     <div>
                                         <p class="text-xs text-on-surface-faint">Started</p>
-                                        <p class="mt-1 text-on-surface">{formatDate(run.startedAt)}</p>
+                                        <p class="mt-1 text-on-surface">
+                                            {formatDate(run.startedAt)}
+                                        </p>
                                     </div>
                                     <div>
                                         <p class="text-xs text-on-surface-faint">Finished</p>
-                                        <p class="mt-1 text-on-surface">{formatDate(run.finishedAt)}</p>
+                                        <p class="mt-1 text-on-surface">
+                                            {formatDate(run.finishedAt)}
+                                        </p>
                                     </div>
                                     <div>
                                         <p class="text-xs text-on-surface-faint">Duration</p>
@@ -371,7 +411,9 @@
                                     {#if run.exitCode !== undefined && run.exitCode !== null}
                                         <div>
                                             <p class="text-xs text-on-surface-faint">Exit code</p>
-                                            <p class="mt-1 font-mono text-on-surface">{run.exitCode}</p>
+                                            <p class="mt-1 font-mono text-on-surface">
+                                                {run.exitCode}
+                                            </p>
                                         </div>
                                     {/if}
                                 </div>
@@ -385,9 +427,7 @@
                         {/each}
                     </div>
                     {#if runs.length === 50}
-                        <p class="text-xs text-on-surface-faint">
-                            Showing the latest 50 runs.
-                        </p>
+                        <p class="text-xs text-on-surface-faint">Showing the latest 50 runs.</p>
                     {/if}
                 {/if}
             </section>

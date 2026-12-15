@@ -60,10 +60,14 @@
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 class="text-xl font-semibold text-on-surface">{run.executionName}</h1>
-                    <p class="mt-1 font-mono text-xs break-all text-on-surface-muted">{run.runId}</p>
+                    <p class="mt-1 font-mono text-xs break-all text-on-surface-muted">
+                        {run.runId}
+                    </p>
                 </div>
                 <div class="flex items-center gap-3">
-                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface">
+                    <span
+                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface"
+                    >
                         {run.status}
                     </span>
                     <button
@@ -80,15 +84,44 @@
             <section class="rounded-[3px] border border-outline bg-surface-raised p-4 shadow-card">
                 <h2 class="font-semibold text-on-surface">Run details</h2>
                 <div class="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                    <div><p class="text-xs text-on-surface-faint">Worker</p><p class="mt-1 font-mono text-on-surface">{run.workerId}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Execution ID</p><p class="mt-1 font-mono text-on-surface">{run.executionId}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Dispatched</p><p class="mt-1 text-on-surface">{formatDate(run.dispatchedAt)}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Accepted</p><p class="mt-1 text-on-surface">{formatDate(run.acceptedAt)}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Started</p><p class="mt-1 text-on-surface">{formatDate(run.startedAt)}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Finished</p><p class="mt-1 text-on-surface">{formatDate(run.finishedAt)}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Duration</p><p class="mt-1 font-mono text-on-surface">{formatDuration(run.startedAt, run.finishedAt)}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Exit code</p><p class="mt-1 font-mono text-on-surface">{run.exitCode ?? "—"}</p></div>
-                    <div><p class="text-xs text-on-surface-faint">Last heartbeat</p><p class="mt-1 text-on-surface">{formatDate(run.lastHeartbeatAt)}</p></div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Worker</p>
+                        <p class="mt-1 font-mono text-on-surface">{run.workerId}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Execution ID</p>
+                        <p class="mt-1 font-mono text-on-surface">{run.executionId}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Dispatched</p>
+                        <p class="mt-1 text-on-surface">{formatDate(run.dispatchedAt)}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Accepted</p>
+                        <p class="mt-1 text-on-surface">{formatDate(run.acceptedAt)}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Started</p>
+                        <p class="mt-1 text-on-surface">{formatDate(run.startedAt)}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Finished</p>
+                        <p class="mt-1 text-on-surface">{formatDate(run.finishedAt)}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Duration</p>
+                        <p class="mt-1 font-mono text-on-surface">
+                            {formatDuration(run.startedAt, run.finishedAt)}
+                        </p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Exit code</p>
+                        <p class="mt-1 font-mono text-on-surface">{run.exitCode ?? "—"}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-on-surface-faint">Last heartbeat</p>
+                        <p class="mt-1 text-on-surface">{formatDate(run.lastHeartbeatAt)}</p>
+                    </div>
                 </div>
                 {#if run.error || run.rejectionCode}
                     <div class="mt-4 border-t border-outline pt-3 text-sm text-danger">
@@ -106,29 +139,41 @@
                             Ordered stdout and stderr chunks
                         </p>
                     </div>
-                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                    <span
+                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
+                    >
                         {output.length} chunks
                     </span>
                 </div>
                 {#if output.length === 0}
-                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
+                    <div
+                        class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted"
+                    >
                         No output has been recorded for this run.
                     </div>
                 {:else}
-                    <div class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised">
+                    <div
+                        class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised"
+                    >
                         {#each output as chunk (chunk.sequence)}
                             <div class="border-b border-outline last:border-b-0">
-                                <div class="flex items-center justify-between bg-surface-sunken px-3 py-2 text-xs">
+                                <div
+                                    class="flex items-center justify-between bg-surface-sunken px-3 py-2 text-xs"
+                                >
                                     <span class="font-mono text-on-surface">{chunk.stream}</span>
-                                    <span class="font-mono text-on-surface-muted">#{chunk.sequence}</span>
+                                    <span class="font-mono text-on-surface-muted">
+                                        #{chunk.sequence}
+                                    </span>
                                 </div>
-                                <pre class="overflow-x-auto p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-on-surface">{chunk.data}</pre>
+                                <pre
+                                    class="overflow-x-auto p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-on-surface">{chunk.data}</pre>
                             </div>
                         {/each}
                     </div>
                     {#if output.length === 512}
                         <p class="text-xs text-on-surface-faint">
-                            Showing the first 512 output chunks. Additional output pagination can be added next.
+                            Showing the first 512 output chunks. Additional output pagination can be
+                            added next.
                         </p>
                     {/if}
                 {/if}
