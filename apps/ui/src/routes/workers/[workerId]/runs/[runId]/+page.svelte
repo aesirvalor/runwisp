@@ -32,6 +32,7 @@
     let outputContainer = $state<HTMLDivElement>();
     let loadingOutput = $state(false);
     let outputError = $state<string | null>(null);
+    let outputRefreshPending = false;
 
     function isTerminal(): boolean {
         return terminalStatuses.has(runData.data?.status ?? "");
@@ -64,7 +65,7 @@
         try {
             if (reset) {
                 output = [];
-                logEntries = [];
+                logEntries = logEntries.filter((entry) => entry.kind === "heartbeat");
             }
             let afterSequence = output.at(-1)?.sequence ?? -1;
             let keepLoading = true;
@@ -88,7 +89,11 @@
     }
 
     async function fetchNewOutput() {
-        if (!workerId || !runId || loadingOutput || isTerminal()) return;
+        if (!workerId || !runId || isTerminal()) return;
+        if (loadingOutput) {
+            outputRefreshPending = true;
+            return;
+        }
         loadingOutput = true;
         try {
             const response = await workersApi.getRunOutput(
@@ -99,6 +104,10 @@
             outputError = error instanceof Error ? error.message : "Failed to update execution output.";
         } finally {
             loadingOutput = false;
+            if (outputRefreshPending) {
+                outputRefreshPending = false;
+                void fetchNewOutput();
+            }
         }
     }
 
