@@ -74,7 +74,11 @@
     // One title per route, owned here: a <title> in a page's own svelte:head
     // is not restored when navigating away, so the previous page's title stuck.
     let pageTitle = $derived(
-        activePage === "notifications" ? "Notifications" : activePage === "workers" ? "Workers" : activeTaskName,
+        activePage === "notifications"
+            ? "Notifications"
+            : activePage === "workers"
+              ? "Workers"
+              : activeTaskName,
     );
 
     let activeTask = $derived(taskStore.items.find((t) => t.name === activeTaskName));

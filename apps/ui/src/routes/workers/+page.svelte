@@ -48,11 +48,16 @@
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <h2 class="font-semibold text-on-surface">{worker.name}</h2>
-                                <p class="mt-1 break-all font-mono text-xs text-on-surface-muted">{worker.id}</p>
+                                <p class="mt-1 font-mono text-xs break-all text-on-surface-muted">
+                                    {worker.id}
+                                </p>
                             </div>
-                            <span class="rounded-[3px] px-2 py-1 font-mono text-xs font-medium {worker.status === 'online'
-                                ? 'bg-success-soft text-success-soft-text'
-                                : 'bg-surface-sunken text-on-surface-muted'}">
+                            <span
+                                class="rounded-[3px] px-2 py-1 font-mono text-xs font-medium {worker.status ===
+                                'online'
+                                    ? 'bg-success-soft text-success-soft-text'
+                                    : 'bg-surface-sunken text-on-surface-muted'}"
+                            >
                                 {worker.status}
                             </span>
                         </div>
@@ -64,7 +69,9 @@
                             </div>
                             <div>
                                 <p class="text-xs text-on-surface-faint">Platform</p>
-                                <p class="mt-1 text-on-surface">{worker.os || "—"} / {worker.arch || "—"}</p>
+                                <p class="mt-1 text-on-surface">
+                                    {worker.os || "—"} / {worker.arch || "—"}
+                                </p>
                             </div>
                             <div>
                                 <p class="text-xs text-on-surface-faint">Version</p>
@@ -72,16 +79,22 @@
                             </div>
                             <div>
                                 <p class="text-xs text-on-surface-faint">Executions</p>
-                                <p class="mt-1 font-mono tabular-nums text-on-surface">{worker.activeCount} / {worker.concurrency}</p>
+                                <p class="mt-1 font-mono text-on-surface tabular-nums">
+                                    {worker.activeCount} / {worker.concurrency}
+                                </p>
                             </div>
                         </div>
 
-                        <div class="mt-4 flex flex-wrap gap-x-6 gap-y-1 border-t border-outline pt-3 text-xs text-on-surface-muted">
+                        <div
+                            class="mt-4 flex flex-wrap gap-x-6 gap-y-1 border-t border-outline pt-3 text-xs text-on-surface-muted"
+                        >
                             <span>Last heartbeat: {formatDate(worker.lastHeartbeatAt)}</span>
                             <span>Connected: {formatDate(worker.connectedAt)}</span>
                         </div>
                         {#if worker.status !== "online" && worker.disconnectReason}
-                            <p class="mt-2 text-xs text-on-surface-muted">Disconnect reason: {worker.disconnectReason}</p>
+                            <p class="mt-2 text-xs text-on-surface-muted">
+                                Disconnect reason: {worker.disconnectReason}
+                            </p>
                         {/if}
                     </a>
                 {/each}

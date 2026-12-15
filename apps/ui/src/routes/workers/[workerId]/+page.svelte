@@ -62,11 +62,14 @@
                         </div>
                         <div class="min-w-0">
                             <h2 class="font-semibold text-on-surface">Worker identity</h2>
-                            <p class="mt-1 break-all font-mono text-xs text-on-surface-muted">{worker.id}</p>
+                            <p class="mt-1 font-mono text-xs break-all text-on-surface-muted">
+                                {worker.id}
+                            </p>
                         </div>
                     </div>
                     <span
-                        class="rounded-[3px] px-2 py-1 font-mono text-xs font-medium {worker.status === 'online'
+                        class="rounded-[3px] px-2 py-1 font-mono text-xs font-medium {worker.status ===
+                        'online'
                             ? 'bg-success-soft text-success-soft-text'
                             : 'bg-surface-sunken text-on-surface-muted'}"
                     >
@@ -81,7 +84,9 @@
                     </div>
                     <div>
                         <p class="text-xs text-on-surface-faint">Platform</p>
-                        <p class="mt-1 text-on-surface">{worker.os || "—"} / {worker.arch || "—"}</p>
+                        <p class="mt-1 text-on-surface">
+                            {worker.os || "—"} / {worker.arch || "—"}
+                        </p>
                     </div>
                     <div>
                         <p class="text-xs text-on-surface-faint">Version</p>
@@ -89,11 +94,15 @@
                     </div>
                     <div>
                         <p class="text-xs text-on-surface-faint">Active executions</p>
-                        <p class="mt-1 font-mono tabular-nums text-on-surface">{worker.activeCount} / {worker.concurrency}</p>
+                        <p class="mt-1 font-mono text-on-surface tabular-nums">
+                            {worker.activeCount} / {worker.concurrency}
+                        </p>
                     </div>
                 </div>
 
-                <div class="mt-4 grid gap-3 border-t border-outline pt-3 text-xs text-on-surface-muted sm:grid-cols-2">
+                <div
+                    class="mt-4 grid gap-3 border-t border-outline pt-3 text-xs text-on-surface-muted sm:grid-cols-2"
+                >
                     <div>
                         <p class="text-on-surface-faint">Connected</p>
                         <p class="mt-1">{formatDate(worker.connectedAt)}</p>
@@ -121,7 +130,9 @@
                 {#if worker.capabilities?.length}
                     <div class="mt-3 border-t border-outline pt-3">
                         <p class="text-xs text-on-surface-faint">Capabilities</p>
-                        <p class="mt-1 break-words text-sm text-on-surface">{worker.capabilities.join(", ")}</p>
+                        <p class="mt-1 text-sm break-words text-on-surface">
+                            {worker.capabilities.join(", ")}
+                        </p>
                     </div>
                 {/if}
             </section>
@@ -134,13 +145,17 @@
                             Executions assigned permanently to this worker
                         </p>
                     </div>
-                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                    <span
+                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
+                    >
                         {executions.length}
                     </span>
                 </div>
 
                 {#if executions.length === 0}
-                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised">
+                    <div
+                        class="rounded-[3px] border border-dashed border-outline bg-surface-raised"
+                    >
                         <EmptyState
                             title="No executions configured"
                             description="There are no scheduled executions assigned to this worker yet."
@@ -149,11 +164,17 @@
                     </div>
                 {:else}
                     {#each executions as execution (execution.id)}
-                        <article class="rounded-[3px] border border-outline bg-surface-raised p-4 shadow-card">
+                        <article
+                            class="rounded-[3px] border border-outline bg-surface-raised p-4 shadow-card"
+                        >
                             <div class="flex flex-wrap items-start justify-between gap-3">
                                 <div class="min-w-0">
                                     <h3 class="font-semibold text-on-surface">{execution.name}</h3>
-                                    <p class="mt-1 break-all font-mono text-xs text-on-surface-muted">{execution.id}</p>
+                                    <p
+                                        class="mt-1 font-mono text-xs break-all text-on-surface-muted"
+                                    >
+                                        {execution.id}
+                                    </p>
                                 </div>
                                 <span
                                     class="rounded-[3px] px-2 py-1 font-mono text-xs font-medium {execution.enabled
@@ -171,13 +192,16 @@
                                 </div>
                                 <div>
                                     <p class="text-xs text-on-surface-faint">Updated</p>
-                                    <p class="mt-1 text-on-surface">{formatDate(execution.updatedAt)}</p>
+                                    <p class="mt-1 text-on-surface">
+                                        {formatDate(execution.updatedAt)}
+                                    </p>
                                 </div>
                             </div>
 
                             <div class="mt-3 border-t border-outline pt-3">
                                 <p class="text-xs text-on-surface-faint">Command</p>
-                                <pre class="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-[3px] bg-surface-sunken p-3 font-mono text-xs text-on-surface">{execution.command}</pre>
+                                <pre
+                                    class="mt-2 overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-on-surface">{execution.command}</pre>
                             </div>
                         </article>
                     {/each}
