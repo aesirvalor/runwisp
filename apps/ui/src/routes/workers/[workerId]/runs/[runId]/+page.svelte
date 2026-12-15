@@ -154,12 +154,6 @@
                 // Ignore malformed or unrelated SSE payloads.
             }
         });
-        return () => {
-            active = false;
-            unsubscribeOutput();
-            unsubscribeHeartbeat();
-            unsubscribeStatus();
-        };
         void (async () => {
             await runData.fetch();
             if (!active) return;
@@ -169,6 +163,12 @@
             }
             await loadOutput(true, true);
         })();
+        return () => {
+            active = false;
+            unsubscribeOutput();
+            unsubscribeHeartbeat();
+            unsubscribeStatus();
+        };
     });
 
     function formatDate(value: string | undefined): string {
