@@ -46,7 +46,7 @@
 
 <div class="mx-auto max-w-5xl space-y-4">
     <a
-        href={resolve("/workers/[workerId]", { workerId })}
+        href={resolve("/workers/[workerId]", { workerId: runData.data?.run.workerId ?? "" })}
         class="inline-flex items-center gap-2 text-sm text-on-surface-muted transition-colors hover:text-on-surface"
     >
         <ArrowLeft size={16} />
