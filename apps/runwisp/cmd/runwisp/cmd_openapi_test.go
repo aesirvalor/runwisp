@@ -39,6 +39,10 @@ func TestRunOpenAPI_EmitsValidJSONSpec(t *testing.T) {
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &doc))
 	assert.Contains(t, doc, "openapi")
 	assert.Contains(t, doc, "paths")
+	paths, ok := doc["paths"].(map[string]any)
+	require.True(t, ok)
+	assert.Contains(t, paths, "/api/workers")
+	assert.Contains(t, paths, "/api/workers/{workerId}/executions/{executionId}/run")
 }
 
 // TestOpenAPISpecMatchesCommitted is the drift guard: the spec generated from
