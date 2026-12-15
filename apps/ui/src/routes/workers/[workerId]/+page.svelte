@@ -107,12 +107,12 @@
         if (runDateFilter === "custom") {
             const bounds: { from?: string; to?: string } = {};
             if (customFrom) {
-                const [year, month, day] = customFrom.split("-").map(Number);
-                bounds.from = new Date(year, month - 1, day).toISOString();
+                const [year, month, day] = customFrom.split("-").map(Number) as [number, number, number];
+                bounds.from = new SvelteDate(year, month - 1, day).toISOString();
             }
             if (customTo) {
-                const [year, month, day] = customTo.split("-").map(Number);
-                const end = new Date(year, month - 1, day + 1);
+                const [year, month, day] = customTo.split("-").map(Number) as [number, number, number];
+                const end = new SvelteDate(year, month - 1, day + 1);
                 bounds.to = end.toISOString();
             }
             return bounds;
