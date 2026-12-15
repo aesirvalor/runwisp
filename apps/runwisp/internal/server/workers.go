@@ -123,6 +123,9 @@ func newWorkerCredential() (string, [32]byte, error) {
 }
 
 func (srv *Server) workerManagementAllowed(ctx context.Context) error {
+	if srv.workerDB == nil {
+		return huma.Error503ServiceUnavailable("worker management is not configured")
+	}
 	if srv.noAuth && !IsLocalTrustedCtx(ctx) {
 		return huma.Error409Conflict("worker credentials cannot be provisioned while RUNWISP_AUTH=off")
 	}
