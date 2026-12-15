@@ -178,16 +178,16 @@
                         {output.length} chunks
                     </span>
                 </div>
-                {#if outputError}\n                    <p role="alert" class="rounded-[3px] border border-danger/30 bg-danger-soft p-3 text-sm text-danger">\n                        {outputError}\n                    </p>\n                {/if}\n                {#if output.length === 0 && !loadingOutput}
-                    <div
-                        class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted"
+                {#if outputError}
+                    <p
+                        role="alert"
+                        class="rounded-[3px] border border-danger/30 bg-danger-soft p-3 text-sm text-danger"
                     >
-                        No output has been recorded for this run.
-                    </div>
-                {:else}
-                    <div
-                        class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised"
-                    >
+                        {outputError}
+                    </p>
+                {/if}
+                {#if output.length > 0}
+                    <div class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised">
                         {#each output as chunk (chunk.sequence)}
                             <div class="border-b border-outline last:border-b-0">
                                 <div
@@ -215,6 +215,15 @@
                             </button>
                         </div>
                     {/if}
-                {:else if loadingOutput}\n                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">\n                        Loading execution output…\n                    </div>\n                {/if}\n            </section>\n        {/if}
+                {:else if loadingOutput}
+                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
+                        Loading execution output…
+                    </div>
+                {:else}
+                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
+                        No output has been recorded for this run.
+                    </div>
+                {/if}
+            </section>\n        {/if}
     </AsyncDataView>
 </div>
