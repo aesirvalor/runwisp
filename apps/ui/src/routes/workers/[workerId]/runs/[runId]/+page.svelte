@@ -11,19 +11,53 @@
 
     const workerId = $derived($page.params.workerId);
     const runId = $derived($page.params.runId);
+    const OUTPUT_PAGE_SIZE = 512;
+    type OutputChunk = { sequence: number; stream: string; data: string };
+
     const runData = new AsyncData(async () => {
         if (!workerId || !runId) {
             throw new Error("Worker ID or run ID is missing from the route.");
         }
-        const [run, output] = await Promise.all([
-            workersApi.getRun(workerId, runId),
-            workersApi.getRunOutput(workerId, runId),
-        ]);
-        return { run, output: output.items ?? [] };
+        return workersApi.getRun(workerId, runId);
     });
+    let output = $state<OutputChunk[]>([]);
+    let hasMoreOutput = $state(false);
+    let loadingOutput = $state(false);
+    let outputError = $state<string | null>(null);
+
+    async function loadOutput(reset = false) {
+        if (!workerId || !runId || loadingOutput) return;
+        loadingOutput = true;
+        outputError = null;
+        try {
+            const afterSequence = reset ? -1 : (output.at(-1)?.sequence ?? -1);
+            const response = await workersApi.getRunOutput(
+                workerId,
+                runId,
+                afterSequence,
+                OUTPUT_PAGE_SIZE,
+            );
+            const items = response.items ?? [];
+            output = reset ? items : [...output, ...items];
+            hasMoreOutput = items.length === OUTPUT_PAGE_SIZE;
+        } catch (error) {
+            outputError =
+                error instanceof Error ? error.message : "Failed to load execution output.";
+        } finally {
+            loadingOutput = false;
+        }
+    }
+
+    function refreshRun() {
+        void runData.fetch();
+        void loadOutput(true);
+    }
 
     $effect(() => {
-        if (workerId && runId) void runData.fetch();
+        if (workerId && runId) {
+            void runData.fetch();
+            void loadOutput(true);
+        }
     });
 
     function formatDate(value: string | undefined): string {
@@ -56,7 +90,6 @@
     <AsyncDataView data={runData}>
         {#if runData.data}
             {@const run = runData.data.run}
-            {@const output = runData.data.output}
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 class="text-xl font-semibold text-on-surface">{run.executionName}</h1>
@@ -72,7 +105,7 @@
                     </span>
                     <button
                         type="button"
-                        onclick={() => void runData.fetch()}
+                        onclick={refreshRun}
                         class="inline-flex items-center gap-2 rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface transition-colors hover:bg-surface-sunken"
                     >
                         <RefreshCw size={16} />
@@ -145,7 +178,7 @@
                         {output.length} chunks
                     </span>
                 </div>
-                {#if output.length === 0}
+                {#if outputError}\n                    <p role="alert" class="rounded-[3px] border border-danger/30 bg-danger-soft p-3 text-sm text-danger">\n                        {outputError}\n                    </p>\n                {/if}\n                {#if output.length === 0 && !loadingOutput}
                     <div
                         class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted"
                     >
@@ -170,14 +203,18 @@
                             </div>
                         {/each}
                     </div>
-                    {#if output.length === 512}
-                        <p class="text-xs text-on-surface-faint">
-                            Showing the first 512 output chunks. Additional output pagination can be
-                            added next.
-                        </p>
+                    {#if hasMoreOutput}
+                        <div class="flex justify-center">
+                            <button
+                                type="button"
+                                onclick={() => void loadOutput()}
+                                disabled={loadingOutput}
+                                class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {loadingOutput ? "Loading…" : "Load more output"}
+                            </button>
+                        </div>
                     {/if}
-                {/if}
-            </section>
-        {/if}
+                {:else if loadingOutput}\n                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">\n                        Loading execution output…\n                    </div>\n                {/if}\n            </section>\n        {/if}
     </AsyncDataView>
 </div>
