@@ -336,7 +336,7 @@
                                         <h3 class="font-semibold text-on-surface">{run.executionName}</h3>
                                         <a
                                             href={resolve("/workers/[workerId]/runs/[runId]", {
-                                                workerId,
+                                                workerId: worker.id,
                                                 runId: run.runId,
                                             })}
                                             class="mt-1 inline-block font-mono text-xs break-all text-primary underline-offset-2 hover:underline"
