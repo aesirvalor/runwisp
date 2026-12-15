@@ -28,6 +28,18 @@ func newWorkerTestDB(t *testing.T) *storage.SQLiteDatabase {
 	return db
 }
 
+
+func TestWorkerManagementUnavailableWithoutRepository(t *testing.T) {
+	s, _, _, _ := setupServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/workers", nil)
+	w := httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+}
+
 func TestWorkerManagementCredentialLifecycle(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
 	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
