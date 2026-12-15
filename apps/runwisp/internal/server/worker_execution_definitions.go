@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/cronspec"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
 	"github.com/oklog/ulid/v2"
 )
