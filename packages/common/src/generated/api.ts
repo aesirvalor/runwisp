@@ -836,6 +836,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List registered workers and their latest reported state */
+        get: operations["listWorkers"];
+        put?: never;
+        /** Register a named worker profile and issue its first credential */
+        post: operations["createWorker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a registered worker and its latest reported state */
+        get: operations["getWorker"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List credential audit metadata for a worker */
+        get: operations["listWorkerCredentials"];
+        put?: never;
+        /** Issue an additional worker credential */
+        post: operations["createWorkerCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/credentials/{credentialId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a worker credential */
+        delete: operations["revokeWorkerCredential"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List executions assigned to this worker */
+        get: operations["listWorkerExecutionDefinitions"];
+        put?: never;
+        /** Create a scheduled execution assigned to this worker */
+        post: operations["createWorkerExecutionDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/executions/{executionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a scheduled execution definition */
+        get: operations["getWorkerExecutionDefinition"];
+        /** Update a scheduled execution definition */
+        put: operations["updateWorkerExecutionDefinition"];
+        post?: never;
+        /** Delete a scheduled execution definition */
+        delete: operations["deleteWorkerExecutionDefinition"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/executions/{executionId}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dispatch a manual run to the assigned online worker */
+        post: operations["runWorkerExecutionNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent execution runs for a worker */
+        get: operations["listWorkerExecutionRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/runs/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get execution run status and timing */
+        get: operations["getWorkerExecutionRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workers/{workerId}/runs/{runId}/output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read ordered stdout and stderr output chunks */
+        get: operations["getWorkerExecutionRunOutput"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2223,6 +2398,218 @@ export interface components {
         TriggeredRunRef: {
             runId: string;
             taskName: string;
+        };
+        WorkerCreateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerCreateInputBody.json
+             */
+            readonly $schema?: string;
+            id: string;
+            name: string;
+        };
+        WorkerCredentialBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerCredentialBody.json
+             */
+            readonly $schema?: string;
+            credentialId: string;
+            /** @description Shown only once. Store securely; the Controller stores only its SHA-256 hash. */
+            token: string;
+            workerId: string;
+        };
+        WorkerCredentialResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+        };
+        WorkerCredentialsResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerCredentialsResponse.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["WorkerCredentialResponse"][] | null;
+        };
+        WorkerExecutionDefinitionCreateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionDefinitionCreateInputBody.json
+             */
+            readonly $schema?: string;
+            command: string;
+            cron: string;
+            enabled: boolean;
+            name: string;
+        };
+        WorkerExecutionDefinitionResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionDefinitionResponse.json
+             */
+            readonly $schema?: string;
+            command: string;
+            /** Format: date-time */
+            createdAt: string;
+            cron: string;
+            enabled: boolean;
+            id: string;
+            name: string;
+            /** Format: date-time */
+            updatedAt: string;
+            workerId: string;
+        };
+        WorkerExecutionDefinitionUpdateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionDefinitionUpdateInputBody.json
+             */
+            readonly $schema?: string;
+            command: string;
+            cron: string;
+            enabled: boolean;
+            name: string;
+        };
+        WorkerExecutionDefinitionsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionDefinitionsOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["WorkerExecutionDefinitionResponse"][] | null;
+        };
+        WorkerExecutionOutputChunkResponse: {
+            data: string;
+            /** Format: int64 */
+            sequence: number;
+            stream: string;
+        };
+        WorkerExecutionRecord: {
+            executionId: string;
+            status: string;
+        };
+        WorkerExecutionRunNowOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionRunNowOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            dispatchedAt: string;
+            executionId: string;
+            runId: string;
+            status: string;
+            workerId: string;
+        };
+        WorkerExecutionRunOutputChunksOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionRunOutputChunksOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["WorkerExecutionOutputChunkResponse"][] | null;
+        };
+        WorkerExecutionRunResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionRunResponse.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            acceptedAt?: string;
+            /** Format: int64 */
+            completionLastOutputSequence: number;
+            completionStatus?: string;
+            /** Format: date-time */
+            dispatchedAt: string;
+            error?: string;
+            executionId: string;
+            executionName: string;
+            /** Format: int64 */
+            exitCode?: number;
+            /** Format: date-time */
+            finishedAt?: string;
+            /** Format: date-time */
+            lastHeartbeatAt?: string;
+            /** Format: int64 */
+            lastOutputSequence: number;
+            rejectionCode?: string;
+            runId: string;
+            /** Format: date-time */
+            startedAt?: string;
+            status: string;
+            workerId: string;
+        };
+        WorkerExecutionRunsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerExecutionRunsOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["WorkerExecutionRunResponse"][] | null;
+            /** Format: int64 */
+            nextOffset?: number;
+        };
+        WorkerResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkerResponse.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            activeCount: number;
+            activeExecutions: components["schemas"]["WorkerExecutionRecord"][] | null;
+            arch: string;
+            bootId: string;
+            capabilities: string[] | null;
+            /** Format: int64 */
+            capacity: number;
+            /** Format: int64 */
+            concurrency: number;
+            /** Format: date-time */
+            connectedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            disconnectReason?: string;
+            /** Format: date-time */
+            disconnectedAt?: string;
+            host: string;
+            id: string;
+            inventoryBootId: string;
+            /** Format: date-time */
+            lastHeartbeatAt?: string;
+            name: string;
+            os: string;
+            status: string;
+            /** Format: date-time */
+            updatedAt: string;
+            version: string;
+        };
+        WorkersResponseBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example http://localhost:9477/schemas/WorkersResponseBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["WorkerResponse"][] | null;
         };
     };
     responses: never;
@@ -4231,6 +4618,490 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listWorkers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkersResponseBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createWorker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerCreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerCredentialBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWorker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listWorkerCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerCredentialsResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createWorkerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerCredentialBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeWorkerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+                credentialId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listWorkerExecutionDefinitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionDefinitionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createWorkerExecutionDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerExecutionDefinitionCreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionDefinitionResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWorkerExecutionDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+                executionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionDefinitionResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateWorkerExecutionDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+                executionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkerExecutionDefinitionUpdateInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionDefinitionResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteWorkerExecutionDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+                executionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    runWorkerExecutionNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+                executionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionRunNowOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listWorkerExecutionRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                workerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionRunsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWorkerExecutionRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workerId: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionRunResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWorkerExecutionRunOutput: {
+        parameters: {
+            query?: {
+                afterSequence?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workerId: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerExecutionRunOutputChunksOutputBody"];
+                };
             };
             /** @description Error */
             default: {
