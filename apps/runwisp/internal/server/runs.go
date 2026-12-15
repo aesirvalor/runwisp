@@ -493,6 +493,9 @@ func (srv *Server) registerAppStreamSSE(api huma.API) {
 		"run.failed":                       RunFailedEvent{},
 		"run.updated":                      RunUpdatedEvent{},
 		"run.deleted":                      RunDeletedSSEEvent{},
+		"worker.execution.updated":         WorkerExecutionUpdatedSSEEvent{},
+		"worker.execution.heartbeat":       WorkerExecutionHeartbeatSSEEvent{},
+		"worker.execution.output":          WorkerExecutionOutputSSEEvent{},
 		"system":                           SystemSampleSSEEvent{},
 		"config.stale":                     ConfigStaleSSEEvent{},
 		"tasks.changed":                    TasksChangedSSEEvent{},
@@ -605,6 +608,12 @@ func toSSEEventData(event events.Event) any {
 	switch d := event.Data.(type) {
 	case events.RunDeletedEvent:
 		return RunDeletedSSEEvent(d)
+	case events.WorkerExecutionUpdatedEvent:
+		return WorkerExecutionUpdatedSSEEvent(d)
+	case events.WorkerExecutionHeartbeatEvent:
+		return WorkerExecutionHeartbeatSSEEvent(d)
+	case events.WorkerExecutionOutputEvent:
+		return WorkerExecutionOutputSSEEvent(d)
 	case events.SystemSampleEvent:
 		return SystemSampleSSEEvent{Sample: d.Sample, Uptime: d.Uptime, Tasks: d.Tasks, Runs: d.Runs, OutputLines: d.OutputLines}
 	case events.ConfigStaleEvent:
