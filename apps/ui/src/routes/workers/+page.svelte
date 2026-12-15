@@ -40,7 +40,10 @@
         {:else}
             <div class="space-y-3">
                 {#each workersData.data ?? [] as worker (worker.id)}
-                    <section class="rounded-[3px] border border-outline bg-surface-raised p-4 shadow-card">
+                    <a
+                        href={"/workers/" + encodeURIComponent(worker.id)}
+                        class="block rounded-[3px] border border-outline bg-surface-raised p-4 shadow-card transition-colors hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
                         <div class="flex flex-wrap items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <h2 class="font-semibold text-on-surface">{worker.name}</h2>
@@ -79,7 +82,7 @@
                         {#if worker.status !== "online" && worker.disconnectReason}
                             <p class="mt-2 text-xs text-on-surface-muted">Disconnect reason: {worker.disconnectReason}</p>
                         {/if}
-                    </section>
+                    </a>
                 {/each}
             </div>
         {/if}
