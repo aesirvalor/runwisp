@@ -429,6 +429,41 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 	return &rec, nil
 }
 
+// ListWorkerExecutions returns recent runs for one Worker, newest first.
+func (db *SQLiteDatabase) ListWorkerExecutions(ctx context.Context, workerID string, limit, offset int) ([]WorkerExecution, error) {
+	if workerID == "" || limit < 1 || limit > 200 || offset < 0 {
+		return nil, fmt.Errorf("worker ID, limit (1-200), and non-negative offset are required")
+	}
+	rows, err := db.db.QueryContext(ctx, `SELECT run_id, worker_id, task_id, task_name, status, dispatched_at_ms, accepted_at_ms,
+		started_at_ms, last_heartbeat_at_ms, finished_at_ms, exit_code, error, last_output_sequence, completion_status,
+		rejection_code, completion_last_output_sequence
+		FROM worker_executions WHERE worker_id=? ORDER BY dispatched_at_ms DESC, run_id DESC LIMIT ? OFFSET ?`,
+		workerID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]WorkerExecution, 0)
+	for rows.Next() {
+		var rec WorkerExecution
+		var dispatched, accepted, started, heartbeat, finished, exit sql.NullInt64
+		if err := rows.Scan(&rec.RunID, &rec.WorkerID, &rec.TaskID, &rec.TaskName, &rec.Status,
+			&dispatched, &accepted, &started, &heartbeat, &finished, &exit, &rec.Error,
+			&rec.LastOutputSequence, &rec.CompletionStatus, &rec.RejectionCode,
+			&rec.CompletionLastOutputSequence); err != nil {
+			return nil, err
+		}
+		rec.DispatchedAt = time.UnixMilli(dispatched.Int64).UTC()
+		if accepted.Valid { t := time.UnixMilli(accepted.Int64).UTC(); rec.AcceptedAt = &t }
+		if started.Valid { t := time.UnixMilli(started.Int64).UTC(); rec.StartedAt = &t }
+		if heartbeat.Valid { t := time.UnixMilli(heartbeat.Int64).UTC(); rec.LastHeartbeatAt = &t }
+		if finished.Valid { t := time.UnixMilli(finished.Int64).UTC(); rec.FinishedAt = &t }
+		if exit.Valid { v := int(exit.Int64); rec.ExitCode = &v }
+		items = append(items, rec)
+	}
+	return items, rows.Err()
+}
+
 // ListWorkerExecutionOutput returns persisted chunks in sequence order.
 func (db *SQLiteDatabase) ListWorkerExecutionOutput(ctx context.Context, workerID, runID string, afterSequence int64, limit int) ([]WorkerExecutionOutputChunk, error) {
 	if limit < 1 || limit > 4096 {
