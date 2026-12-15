@@ -4,7 +4,7 @@
 <script lang="ts">
     import { resolve } from "$app/paths";
     import { page } from "$app/stores";
-    import { ArrowLeft, Copy, KeyRound, Plus, Server, Trash } from "@lucide/svelte";
+    import { ArrowLeft, Copy, KeyRound, Pencil, Play, Plus, Server, Trash } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
     import { workersApi } from "$lib/api";
@@ -30,6 +30,20 @@
     let revokingCredentialId = $state<string | null>(null);
     let credentialError = $state<string | null>(null);
     let copiedToken = $state(false);
+
+    type ExecutionForm = { name: string; cron: string; command: string; enabled: boolean };
+    let executionFormOpen = $state(false);
+    let editingExecutionId = $state<string | null>(null);
+    let executionForm = $state<ExecutionForm>({
+        name: "",
+        cron: "",
+        command: "",
+        enabled: true,
+    });
+    let executionBusy = $state(false);
+    let executionActionId = $state<string | null>(null);
+    let executionError = $state<string | null>(null);
+
 
     $effect(() => {
         if (workerId) {
@@ -86,6 +100,95 @@
                 error instanceof Error ? error.message : "Failed to revoke credential.";
         } finally {
             revokingCredentialId = null;
+        }
+    }
+
+    function openCreateExecutionForm() {
+        editingExecutionId = null;
+        executionForm = { name: "", cron: "", command: "", enabled: true };
+        executionError = null;
+        executionFormOpen = true;
+    }
+
+    function openEditExecutionForm(execution: {
+        id: string;
+        name: string;
+        cron: string;
+        command: string;
+        enabled: boolean;
+    }) {
+        editingExecutionId = execution.id;
+        executionForm = {
+            name: execution.name,
+            cron: execution.cron,
+            command: execution.command,
+            enabled: execution.enabled,
+        };
+        executionError = null;
+        executionFormOpen = true;
+    }
+
+    function closeExecutionForm() {
+        if (executionBusy) return;
+        executionFormOpen = false;
+        editingExecutionId = null;
+    }
+
+    async function saveExecution() {
+        if (!workerId || executionBusy) return;
+        executionBusy = true;
+        executionError = null;
+        try {
+            if (editingExecutionId) {
+                await workersApi.updateExecutionDefinition(
+                    workerId,
+                    editingExecutionId,
+                    executionForm,
+                );
+            } else {
+                await workersApi.createExecutionDefinition(workerId, executionForm);
+            }
+            executionFormOpen = false;
+            editingExecutionId = null;
+            await workerData.fetch();
+        } catch (error) {
+            executionError =
+                error instanceof Error ? error.message : "Failed to save execution definition.";
+        } finally {
+            executionBusy = false;
+        }
+    }
+
+    async function deleteExecution(executionId: string, name: string) {
+        if (!workerId || executionActionId) return;
+        if (!window.confirm(`Delete scheduled execution "${name}"? Existing run history will be retained.`)) {
+            return;
+        }
+        executionActionId = executionId;
+        executionError = null;
+        try {
+            await workersApi.deleteExecutionDefinition(workerId, executionId);
+            await workerData.fetch();
+        } catch (error) {
+            executionError =
+                error instanceof Error ? error.message : "Failed to delete execution definition.";
+        } finally {
+            executionActionId = null;
+        }
+    }
+
+    async function runExecutionNow(executionId: string) {
+        if (!workerId || executionActionId || workerData.data?.worker.status !== "online") return;
+        executionActionId = executionId;
+        executionError = null;
+        try {
+            await workersApi.runExecutionNow(workerId, executionId);
+            await workerData.fetch();
+        } catch (error) {
+            executionError =
+                error instanceof Error ? error.message : "Failed to dispatch execution.";
+        } finally {
+            executionActionId = null;
         }
     }
 
@@ -433,19 +536,106 @@
             </section>
 
             <section class="space-y-3">
-                <div class="flex items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 class="font-semibold text-on-surface">Scheduled executions</h2>
                         <p class="mt-1 text-sm text-on-surface-muted">
                             Executions assigned permanently to this worker
                         </p>
                     </div>
-                    <span
-                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
-                    >
-                        {executions.length}
-                    </span>
+                    <div class="flex items-center gap-3">
+                        <span
+                            class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
+                        >
+                            {executions.length}
+                        </span>
+                        <button
+                            type="button"
+                            onclick={openCreateExecutionForm}
+                            class="inline-flex items-center gap-2 rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary transition-opacity hover:opacity-90"
+                        >
+                            <Plus size={16} />
+                            Add execution
+                        </button>
+                    </div>
                 </div>
+
+                {#if executionError}
+                    <p
+                        role="alert"
+                        class="rounded-[3px] border border-danger/30 bg-danger-soft p-3 text-sm text-danger"
+                    >
+                        {executionError}
+                    </p>
+                {/if}
+
+                {#if executionFormOpen}
+                    <form
+                        class="space-y-3 rounded-[3px] border border-outline bg-surface-raised p-4 shadow-card"
+                        onsubmit={(event) => {
+                            event.preventDefault();
+                            void saveExecution();
+                        }}
+                    >
+                        <h3 class="font-semibold text-on-surface">
+                            {editingExecutionId ? "Edit execution" : "Create execution"}
+                        </h3>
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <label class="space-y-1 text-sm text-on-surface">
+                                <span class="block text-xs text-on-surface-muted">Name</span>
+                                <input
+                                    required
+                                    maxlength="255"
+                                    bind:value={executionForm.name}
+                                    class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface outline-none focus:border-primary"
+                                    placeholder="Database backup"
+                                />
+                            </label>
+                            <label class="space-y-1 text-sm text-on-surface">
+                                <span class="block text-xs text-on-surface-muted">Cron schedule</span>
+                                <input
+                                    required
+                                    maxlength="255"
+                                    bind:value={executionForm.cron}
+                                    class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 font-mono text-sm text-on-surface outline-none focus:border-primary"
+                                    placeholder="0 2 * * *"
+                                />
+                            </label>
+                        </div>
+                        <label class="block space-y-1 text-sm text-on-surface">
+                            <span class="block text-xs text-on-surface-muted">Command (Bash-compatible)</span>
+                            <textarea
+                                required
+                                maxlength="65536"
+                                rows="6"
+                                bind:value={executionForm.command}
+                                class="w-full resize-y rounded-[3px] border border-outline bg-surface px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
+                                placeholder={"#!/usr/bin/env bash\nset -euo pipefail\n"}
+                            ></textarea>
+                        </label>
+                        <label class="flex items-center gap-2 text-sm text-on-surface">
+                            <input type="checkbox" bind:checked={executionForm.enabled} />
+                            Enabled
+                        </label>
+                        <div class="flex flex-wrap justify-end gap-2">
+                            <button
+                                type="button"
+                                onclick={closeExecutionForm}
+                                disabled={executionBusy}
+                                class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface hover:bg-surface-sunken disabled:opacity-50"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={executionBusy}
+                                class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {executionBusy ? "Saving…" : editingExecutionId ? "Save changes" : "Create execution"}
+                            </button>
+                        </div>
+                    </form>
+                {/if}
 
                 {#if executions.length === 0}
                     <div
@@ -497,6 +687,36 @@
                                 <p class="text-xs text-on-surface-faint">Command</p>
                                 <pre
                                     class="mt-2 overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-on-surface">{execution.command}</pre>
+                            </div>
+                            <div class="mt-3 flex flex-wrap justify-end gap-2 border-t border-outline pt-3">
+                                <button
+                                    type="button"
+                                    onclick={() => openEditExecutionForm(execution)}
+                                    disabled={executionActionId !== null || executionFormOpen}
+                                    class="inline-flex items-center gap-2 rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <Pencil size={15} />
+                                    Edit
+                                </button>
+                                <button
+                                    type="button"
+                                    onclick={() => void runExecutionNow(execution.id)}
+                                    disabled={worker.status !== "online" || executionActionId !== null}
+                                    title={worker.status !== "online" ? "Worker is offline" : "Run this execution now"}
+                                    class="inline-flex items-center gap-2 rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <Play size={15} />
+                                    {executionActionId === execution.id ? "Dispatching…" : "Run now"}
+                                </button>
+                                <button
+                                    type="button"
+                                    onclick={() => void deleteExecution(execution.id, execution.name)}
+                                    disabled={executionActionId !== null || executionFormOpen}
+                                    class="inline-flex items-center gap-2 rounded-[3px] border border-danger/40 px-3 py-2 text-sm text-danger hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <Trash size={15} />
+                                    Delete
+                                </button>
                             </div>
                         </article>
                     {/each}
