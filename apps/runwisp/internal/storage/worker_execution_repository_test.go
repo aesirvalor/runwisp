@@ -307,3 +307,35 @@ func TestListWorkerExecutionsReturnsNewestFirstWithPagination(t *testing.T) {
 		return err
 	}())
 }
+
+
+func TestListWorkerExecutionsFiltersByDispatchedAtRange(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	base := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, db.CreateWorker(ctx, "worker-1", "credential-1", "worker", sha256.Sum256([]byte("token")), base))
+
+	for i, runID := range []string{"before", "start", "middle", "end"} {
+		at := base.Add(time.Duration(i-1) * time.Hour)
+		_, created, err := db.CreateDispatchedWorkerExecution(ctx, "worker-1", runID, "task-1", "backup", at)
+		require.NoError(t, err)
+		require.True(t, created)
+	}
+
+	from := base
+	to := base.Add(2 * time.Hour)
+	items, err := db.ListWorkerExecutionsFiltered(ctx, "worker-1", 10, 0, &from, &to)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.Equal(t, []string{"middle", "start"}, []string{items[0].RunID, items[1].RunID})
+
+	items, err = db.ListWorkerExecutionsFiltered(ctx, "worker-1", 10, 0, &from, nil)
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+	require.Equal(t, "end", items[0].RunID)
+
+	_, err = db.ListWorkerExecutionsFiltered(ctx, "worker-1", 10, 0, &to, &from)
+	require.Error(t, err)
+}
