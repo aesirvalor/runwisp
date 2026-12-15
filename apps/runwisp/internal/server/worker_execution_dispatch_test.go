@@ -144,7 +144,7 @@ func TestWorkerManualDispatchEndToEnd(t *testing.T) {
 	require.NotNil(t, record.AcceptedAt)
 	require.NotNil(t, record.StartedAt)
 	require.NotNil(t, record.LastHeartbeatAt)
-	require.Equal(t, heartbeatAt, *record.LastHeartbeatAt)
+	require.Equal(t, heartbeatAt.Truncate(time.Millisecond), *record.LastHeartbeatAt)
 	require.NotNil(t, record.FinishedAt)
 	require.EqualValues(t, 0, record.LastOutputSequence)
 
