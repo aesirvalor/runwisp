@@ -267,8 +267,86 @@ func (srv *Server) registerWorkerExecutionDefinitionRoutes(api huma.API) {
 		Tags: []string{"Workers"},
 	}, srv.humaUpdateWorkerExecutionDefinition)
 	huma.Register(api, huma.Operation{
+		OperationID: "runWorkerExecutionNow", Method: http.MethodPost,
+		Path: "/api/workers/{workerId}/executions/{executionId}/run",
+		Summary: "Dispatch a manual run to the assigned online worker",
+		Tags: []string{"Workers"}, DefaultStatus: http.StatusAccepted,
+	}, srv.humaRunWorkerExecutionNow)
+	huma.Register(api, huma.Operation{
 		OperationID: "deleteWorkerExecutionDefinition", Method: http.MethodDelete,
 		Path: "/api/workers/{workerId}/executions/{executionId}", Summary: "Delete a scheduled execution definition",
 		Tags: []string{"Workers"}, DefaultStatus: http.StatusNoContent,
 	}, srv.humaDeleteWorkerExecutionDefinition)
+}
+
+
+type WorkerExecutionRunNowOutput struct {
+	Body struct {
+		RunID        string    `json:"runId"`
+		WorkerID     string    `json:"workerId"`
+		ExecutionID  string    `json:"executionId"`
+		Status       string    `json:"status"`
+		DispatchedAt time.Time `json:"dispatchedAt"`
+	}
+}
+
+// humaRunWorkerExecutionNow dispatches a new, one-off run. It deliberately
+// requires the assigned Worker to be online in the exact session registered
+// by the Controller; it never queues or reassigns a manual run.
+func (srv *Server) humaRunWorkerExecutionNow(ctx context.Context, input *WorkerExecutionDefinitionIDInput) (*WorkerExecutionRunNowOutput, error) {
+	if err := srv.workerManagementAllowed(ctx); err != nil {
+		return nil, err
+	}
+	definition, err := srv.workerDB.GetWorkerExecutionDefinition(ctx, input.ExecutionID)
+	if err != nil {
+		if errors.Is(err, storage.ErrWorkerExecutionDefinitionNotFound) {
+			return nil, huma.Error404NotFound("Worker execution definition not found")
+		}
+		return nil, huma.Error500InternalServerError("Failed to fetch worker execution definition", err)
+	}
+	if definition.WorkerID != input.WorkerID {
+		return nil, huma.Error404NotFound("Worker execution definition not found")
+	}
+
+	now := time.Now().UTC()
+	worker, err := srv.workerDB.GetWorker(ctx, definition.WorkerID)
+	if err != nil {
+		if errors.Is(err, storage.ErrWorkerNotFound) {
+			return nil, huma.Error404NotFound("Assigned worker not found")
+		}
+		return nil, huma.Error500InternalServerError("Failed to fetch assigned worker", err)
+	}
+	session := srv.workerSession(definition.WorkerID)
+	if worker.Status != "online" || worker.SessionID == "" ||
+		session == nil || session.sessionID != worker.SessionID || session.conn == nil {
+		return nil, huma.Error409Conflict("assigned worker is offline; Run Now is unavailable")
+	}
+
+	runID := ulid.Make().String()
+	if _, inserted, err := srv.workerDB.CreateDispatchedWorkerExecution(
+		ctx, definition.WorkerID, runID, definition.ID, definition.Name, now,
+	); err != nil {
+		return nil, huma.Error500InternalServerError("Failed to create execution run", err)
+	} else if !inserted {
+		return nil, huma.Error500InternalServerError("Failed to create unique execution run", errors.New("run id already exists"))
+	}
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: runID, TaskID: definition.ID, TaskName: definition.Name,
+		Script: definition.Command,
+	}
+	if err := writeWorkerEnvelope(session.conn, "execution:dispatch", dispatch); err != nil {
+		message := "dispatch_failed: controller could not deliver the manual execution: " + err.Error()
+		srv.failScheduledWorkerExecution(*definition, runID, message, time.Now().UTC())
+		return nil, huma.Error500InternalServerError("Failed to dispatch execution to assigned worker", err)
+	}
+	srv.publishWorkerExecutionUpdate(definition.WorkerID, runID, "dispatched", "")
+
+	out := &WorkerExecutionRunNowOutput{}
+	out.Body.RunID = runID
+	out.Body.WorkerID = definition.WorkerID
+	out.Body.ExecutionID = definition.ID
+	out.Body.Status = "dispatched"
+	out.Body.DispatchedAt = now
+	return out, nil
 }
