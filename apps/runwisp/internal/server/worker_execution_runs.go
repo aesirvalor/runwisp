@@ -17,8 +17,8 @@ type WorkerExecutionRunsInput struct {
 	WorkerIDInput
 	Limit  int        `query:"limit" default:"50" minimum:"1" maximum:"100"`
 	Offset int        `query:"offset" default:"0" minimum:"0"`
-	From   *time.Time `query:"from"`
-	To     *time.Time `query:"to"`
+	From   time.Time `query:"from" required:"false"`
+	To     time.Time `query:"to" required:"false"`
 }
 
 type WorkerExecutionRunIDInput struct {
@@ -97,10 +97,19 @@ func (srv *Server) humaListWorkerExecutionRuns(ctx context.Context, input *Worke
 		}
 		return nil, huma.Error500InternalServerError("Failed to fetch worker", err)
 	}
-	if input.From != nil && input.To != nil && !input.From.Before(*input.To) {
+	var from, to *time.Time
+	if !input.From.IsZero() {
+		value := input.From
+		from = &value
+	}
+	if !input.To.IsZero() {
+		value := input.To
+		to = &value
+	}
+	if from != nil && to != nil && !from.Before(*to) {
 		return nil, huma.Error400BadRequest("from must be earlier than to")
 	}
-	items, err := srv.workerDB.ListWorkerExecutionsFiltered(ctx, input.WorkerID, input.Limit+1, input.Offset, input.From, input.To)
+	items, err := srv.workerDB.ListWorkerExecutionsFiltered(ctx, input.WorkerID, input.Limit+1, input.Offset, from, to)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list worker execution runs", err)
 	}
