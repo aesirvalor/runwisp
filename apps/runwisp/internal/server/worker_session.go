@@ -413,7 +413,12 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_heartbeat_persistence_failed"
 					return
 				}
-				srv.publishWorkerExecutionUpdate(workerID, heartbeat.RunID, "running", "")
+				if srv.eventBus != nil {
+					srv.eventBus.Publish(events.EventWorkerExecutionHeartbeat, events.WorkerExecutionHeartbeatEvent{
+						WorkerID: workerID, RunID: heartbeat.RunID,
+						SentAt: time.UnixMilli(heartbeat.SentAtMs).UTC(),
+					})
+				}
 			case "execution:output":
 				var output workerprotocol.WorkerExecutionOutput
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &output) != nil ||
@@ -434,6 +439,11 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				if err != nil {
 					reason = "execution_output_persistence_failed"
 					return
+				}
+				if srv.eventBus != nil {
+					srv.eventBus.Publish(events.EventWorkerExecutionOutput, events.WorkerExecutionOutputEvent{
+						WorkerID: workerID, RunID: output.RunID, AfterSequence: ackSequence - 1,
+					})
 				}
 				if err := writeWorkerEnvelope(conn, "execution:output:ack", workerprotocol.WorkerExecutionOutputAck{
 					RunID: output.RunID, Sequence: ackSequence,
