@@ -91,6 +91,7 @@ function unwrap<T extends object>(data: T | undefined): T {
 type RunsQueryParams = NonNullable<APIOperations["listRuns"]["parameters"]["query"]>;
 type LogPageQuery = NonNullable<APIOperations["getLogPage"]["parameters"]["query"]>;
 type LogSearchQuery = NonNullable<APIOperations["searchLogs"]["parameters"]["query"]>;
+type WorkerRunsQuery = NonNullable<APIOperations["listWorkerExecutionRuns"]["parameters"]["query"]>;
 
 // The bodiless per-task POST actions. errorMiddleware throws on any failure.
 type TaskActionPath =
@@ -307,9 +308,9 @@ export const workersApi = {
         return unwrap(data);
     },
 
-    getRuns: async (workerId: string, limit = 50, offset = 0) => {
+    getRuns: async (workerId: string, limit = 50, offset = 0, filters: Pick<WorkerRunsQuery, "from" | "to"> = {}) => {
         const { data } = await apiClient.GET("/api/workers/{workerId}/runs", {
-            params: { path: { workerId }, query: { limit, offset } },
+            params: { path: { workerId }, query: { limit, offset, ...filters } },
         });
         return unwrap(data);
     },
