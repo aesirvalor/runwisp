@@ -372,6 +372,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_acceptance_persistence_failed"
 					return
 				}
+				srv.publishWorkerExecutionUpdate(workerID, accepted.RunID, "accepted", "")
 			case "execution:rejected":
 				var rejected workerprotocol.WorkerExecutionRejected
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &rejected) != nil ||
@@ -383,6 +384,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_rejection_persistence_failed"
 					return
 				}
+				srv.publishWorkerExecutionUpdate(workerID, rejected.RunID, "rejected", rejected.Message)
 			case "execution:started":
 				var started workerprotocol.WorkerExecutionStarted
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &started) != nil ||
@@ -394,6 +396,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_start_persistence_failed"
 					return
 				}
+				srv.publishWorkerExecutionUpdate(workerID, started.RunID, "running", "")
 			case "execution:heartbeat":
 				var heartbeat workerprotocol.WorkerExecutionHeartbeat
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &heartbeat) != nil ||
@@ -407,6 +410,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					reason = "execution_heartbeat_persistence_failed"
 					return
 				}
+				srv.publishWorkerExecutionUpdate(workerID, heartbeat.RunID, "running", "")
 			case "execution:output":
 				var output workerprotocol.WorkerExecutionOutput
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &output) != nil ||
@@ -450,6 +454,10 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					completed.Error, completed.LastOutputSequence); err != nil {
 					reason = "execution_completion_persistence_failed"
 					return
+				}
+				stored, err := srv.workerDB.GetWorkerExecution(parent, workerID, completed.RunID)
+				if err == nil {
+					srv.publishWorkerExecutionUpdate(workerID, completed.RunID, stored.Status, stored.Error)
 				}
 				// The Worker may discard its durable completion only after this ACK.
 				if err := writeWorkerEnvelope(conn, "execution:completed:ack", workerprotocol.WorkerExecutionCompletedAck{
