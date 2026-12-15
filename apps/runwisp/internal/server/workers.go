@@ -55,6 +55,21 @@ type WorkerOutput struct {
 	Body WorkerResponse
 }
 
+type WorkerCredentialsOutput struct {
+	Body WorkerCredentialsResponse
+}
+
+type WorkerCredentialsResponse struct {
+	Items []WorkerCredentialResponse `json:"items"`
+}
+
+type WorkerCredentialResponse struct {
+	ID         string     `json:"id"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+}
+
 
 type WorkersResponseBody struct {
 	Items []WorkerResponse `json:"items"`
@@ -170,6 +185,27 @@ func (srv *Server) humaGetWorker(ctx context.Context, input *WorkerIDInput) (*Wo
 }
 
 
+func (srv *Server) humaListWorkerCredentials(ctx context.Context, input *WorkerIDInput) (*WorkerCredentialsOutput, error) {
+	if err := srv.workerManagementAllowed(ctx); err != nil {
+		return nil, err
+	}
+	records, err := srv.workerDB.ListWorkerCredentials(ctx, input.WorkerID)
+	if err != nil {
+		if errors.Is(err, storage.ErrWorkerNotFound) {
+			return nil, huma.Error404NotFound("Worker not found")
+		}
+		return nil, huma.Error500InternalServerError("Failed to list worker credentials", err)
+	}
+	items := make([]WorkerCredentialResponse, 0, len(records))
+	for _, record := range records {
+		items = append(items, WorkerCredentialResponse{
+			ID: record.ID, CreatedAt: record.CreatedAt,
+			LastUsedAt: record.LastUsedAt, RevokedAt: record.RevokedAt,
+		})
+	}
+	return &WorkerCredentialsOutput{Body: WorkerCredentialsResponse{Items: items}}, nil
+}
+
 func (srv *Server) humaCreateWorkerCredential(ctx context.Context, input *WorkerIDInput) (*WorkerCredentialOutput, error) {
 	if err := srv.workerManagementAllowed(ctx); err != nil {
 		return nil, err
@@ -227,6 +263,10 @@ func (srv *Server) registerWorkerManagementRoutes(api huma.API) {
 		OperationID: "getWorker", Method: http.MethodGet, Path: "/api/workers/{workerId}",
 		Summary: "Get a registered worker and its latest reported state", Tags: []string{"Workers"},
 	}, srv.humaGetWorker)
+	huma.Register(api, huma.Operation{
+		OperationID: "listWorkerCredentials", Method: http.MethodGet, Path: "/api/workers/{workerId}/credentials",
+		Summary: "List credential audit metadata for a worker", Tags: []string{"Workers"},
+	}, srv.humaListWorkerCredentials)
 	huma.Register(api, huma.Operation{
 		OperationID: "createWorkerCredential", Method: http.MethodPost, Path: "/api/workers/{workerId}/credentials",
 		Summary: "Issue an additional worker credential", Tags: []string{"Workers"},
