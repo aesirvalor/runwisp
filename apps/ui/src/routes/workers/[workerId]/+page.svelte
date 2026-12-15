@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 <script lang="ts">
+    import { resolve } from "$app/paths";
     import { page } from "$app/stores";
     import { ArrowLeft, Server } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
@@ -31,7 +32,7 @@
 
 <div class="mx-auto max-w-5xl space-y-4">
     <a
-        href="/workers"
+        href={resolve("/workers")}
         class="inline-flex items-center gap-2 text-sm text-on-surface-muted transition-colors hover:text-on-surface"
     >
         <ArrowLeft size={16} />
