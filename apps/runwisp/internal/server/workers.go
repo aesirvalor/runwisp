@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
 	"github.com/oklog/ulid/v2"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
@@ -182,6 +183,12 @@ func (srv *Server) humaRevokeWorkerCredential(ctx context.Context, input *Worker
 			return nil, huma.Error404NotFound("Worker credential not found")
 		}
 		return nil, huma.Error500InternalServerError("Failed to revoke worker credential", err)
+	}
+	// Revocation also terminates a live session authenticated with this
+	// credential. Other credentials for the same Worker remain unaffected.
+	if active := srv.workerSession(input.WorkerID); active != nil &&
+		active.credentialID == input.CredentialID && active.conn != nil {
+		_ = active.conn.Close(websocket.StatusPolicyViolation, "worker credential revoked")
 	}
 	return nil, nil
 }
