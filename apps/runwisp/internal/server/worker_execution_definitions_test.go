@@ -180,6 +180,11 @@ func TestWorkerExecutionRunHistoryAndOutputAPI(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.True(t, created)
+	_, olderCreated, err := srv.workerDB.CreateDispatchedWorkerExecution(
+		ctx, "worker-1", "01JFAKEHISTORYRUN0000000001", definition.ID, definition.Name, now.Add(-time.Minute),
+	)
+	require.NoError(t, err)
+	require.True(t, olderCreated)
 	require.NoError(t, srv.workerDB.AcceptWorkerExecution(ctx, "worker-1", run.RunID, definition.ID, now.Add(time.Second)))
 	require.NoError(t, srv.workerDB.StartWorkerExecution(ctx, "worker-1", run.RunID, definition.ID, now.Add(2*time.Second)))
 	_, err = srv.workerDB.AppendWorkerExecutionOutput(ctx, "worker-1", run.RunID, definition.ID,
