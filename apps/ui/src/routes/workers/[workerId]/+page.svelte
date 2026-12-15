@@ -31,6 +31,8 @@
     let credentialError = $state<string | null>(null);
     let copiedToken = $state(false);
 
+    const commandPlaceholder = "#!/usr/bin/env bash\nset -euo pipefail\n";
+
     type ExecutionForm = { name: string; cron: string; command: string; enabled: boolean };
     let executionFormOpen = $state(false);
     let editingExecutionId = $state<string | null>(null);
@@ -610,7 +612,7 @@
                                 rows="6"
                                 bind:value={executionForm.command}
                                 class="w-full resize-y rounded-[3px] border border-outline bg-surface px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
-                                placeholder={"#!/usr/bin/env bash\nset -euo pipefail\n"}
+                                placeholder={commandPlaceholder}
                             ></textarea>
                         </label>
                         <label class="flex items-center gap-2 text-sm text-on-surface">
