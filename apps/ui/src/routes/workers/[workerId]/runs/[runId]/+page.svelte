@@ -75,7 +75,8 @@
                 );
                 const items = (response.items ?? []) as OutputChunk[];
                 await appendOutput(items);
-                if (items.length > 0) afterSequence = items[items.length - 1].sequence;
+                const lastItem = items.at(-1);
+                if (lastItem) afterSequence = lastItem.sequence;
                 const enoughLines = initial && countLines(output) >= INITIAL_OUTPUT_LINES;
                 keepLoading = items.length === OUTPUT_PAGE_SIZE && !enoughLines;
                 if (!initial) keepLoading = false;
