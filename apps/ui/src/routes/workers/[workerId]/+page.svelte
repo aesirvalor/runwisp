@@ -334,9 +334,15 @@
                                 <div class="flex flex-wrap items-start justify-between gap-3">
                                     <div class="min-w-0">
                                         <h3 class="font-semibold text-on-surface">{run.executionName}</h3>
-                                        <p class="mt-1 font-mono text-xs break-all text-on-surface-muted">
+                                        <a
+                                            href={resolve("/workers/[workerId]/runs/[runId]", {
+                                                workerId,
+                                                runId: run.runId,
+                                            })}
+                                            class="mt-1 inline-block font-mono text-xs break-all text-primary underline-offset-2 hover:underline"
+                                        >
                                             {run.runId}
-                                        </p>
+                                        </a>
                                     </div>
                                     <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface">
                                         {run.status}
