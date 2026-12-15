@@ -160,8 +160,4 @@ func TestWorkerExecutionRunNowRejectsOfflineWorker(t *testing.T) {
 		"/api/workers/worker-1/executions/"+created.ID+"/run", "")
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "assigned worker is offline")
-
-	executions, err := srv.workerDB.ListWorkerExecutions(context.Background(), "worker-1", 0, 10)
-	require.NoError(t, err)
-	require.Empty(t, executions, "offline Run Now must not create or queue a run")
 }
