@@ -598,3 +598,40 @@ func TestGetWorkerManagementAPI(t *testing.T) {
 	s.router.ServeHTTP(w, req)
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }
+
+func TestListWorkerCredentialsManagementAPI(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	now := time.Now().UTC()
+	firstToken, secondToken := "example-worker-token-one", "example-worker-token-two"
+	require.NoError(t, workerDB.CreateWorker(context.Background(), "worker-credentials", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "credential worker", sha256.Sum256([]byte(firstToken)), now))
+	require.NoError(t, workerDB.CreateWorkerCredential(context.Background(), "worker-credentials", "01ARZ3NDEKTSV4RRFFQ69G5FAW", sha256.Sum256([]byte(secondToken)), now.Add(time.Minute)))
+	_, err := workerDB.AuthenticateWorkerCredential(context.Background(), firstToken)
+	require.NoError(t, err)
+	require.NoError(t, workerDB.RevokeWorkerCredential(context.Background(), "worker-credentials", "01ARZ3NDEKTSV4RRFFQ69G5FAV", now.Add(2*time.Minute)))
+
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+	req := httptest.NewRequest(http.MethodGet, "/api/workers/worker-credentials/credentials", nil)
+	w := httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var result WorkerCredentialsResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	require.Len(t, result.Items, 2)
+	require.Equal(t, "01ARZ3NDEKTSV4RRFFQ69G5FAW", result.Items[0].ID)
+	require.Nil(t, result.Items[0].LastUsedAt)
+	require.Nil(t, result.Items[0].RevokedAt)
+	require.Equal(t, "01ARZ3NDEKTSV4RRFFQ69G5FAV", result.Items[1].ID)
+	require.NotNil(t, result.Items[1].LastUsedAt)
+	require.NotNil(t, result.Items[1].RevokedAt)
+	require.NotContains(t, w.Body.String(), firstToken)
+	require.NotContains(t, w.Body.String(), secondToken)
+	require.NotContains(t, w.Body.String(), "tokenHash")
+
+	req = httptest.NewRequest(http.MethodGet, "/api/workers/worker-missing/credentials", nil)
+	w = httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+}
