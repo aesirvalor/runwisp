@@ -51,6 +51,11 @@ type WorkersOutput struct {
 	Body WorkersResponseBody
 }
 
+type WorkerOutput struct {
+	Body WorkerResponse
+}
+
+
 type WorkersResponseBody struct {
 	Items []WorkerResponse `json:"items"`
 }
@@ -150,6 +155,21 @@ func (srv *Server) humaListWorkers(ctx context.Context, _ *struct{}) (*WorkersOu
 	return &WorkersOutput{Body: WorkersResponseBody{Items: items}}, nil
 }
 
+func (srv *Server) humaGetWorker(ctx context.Context, input *WorkerIDInput) (*WorkerOutput, error) {
+	if err := srv.workerManagementAllowed(ctx); err != nil {
+		return nil, err
+	}
+	record, err := srv.workerDB.GetWorker(ctx, input.WorkerID)
+	if err != nil {
+		if errors.Is(err, storage.ErrWorkerNotFound) {
+			return nil, huma.Error404NotFound("Worker not found")
+		}
+		return nil, huma.Error500InternalServerError("Failed to fetch worker", err)
+	}
+	return &WorkerOutput{Body: workerResponse(*record)}, nil
+}
+
+
 func (srv *Server) humaCreateWorkerCredential(ctx context.Context, input *WorkerIDInput) (*WorkerCredentialOutput, error) {
 	if err := srv.workerManagementAllowed(ctx); err != nil {
 		return nil, err
@@ -203,6 +223,10 @@ func (srv *Server) registerWorkerManagementRoutes(api huma.API) {
 		OperationID: "listWorkers", Method: http.MethodGet, Path: "/api/workers",
 		Summary: "List registered workers and their latest reported state", Tags: []string{"Workers"},
 	}, srv.humaListWorkers)
+	huma.Register(api, huma.Operation{
+		OperationID: "getWorker", Method: http.MethodGet, Path: "/api/workers/{workerId}",
+		Summary: "Get a registered worker and its latest reported state", Tags: []string{"Workers"},
+	}, srv.humaGetWorker)
 	huma.Register(api, huma.Operation{
 		OperationID: "createWorkerCredential", Method: http.MethodPost, Path: "/api/workers/{workerId}/credentials",
 		Summary: "Issue an additional worker credential", Tags: []string{"Workers"},
