@@ -570,3 +570,31 @@ func TestRevokingActiveWorkerCredentialClosesItsSession(t *testing.T) {
 		return getErr == nil && worker.Status == "offline"
 	}, time.Second, 10*time.Millisecond)
 }
+
+
+func TestGetWorkerManagementAPI(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(context.Background(), "worker-detail", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "detail worker", sha256.Sum256([]byte("detail-token")), now))
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+
+	req := httptest.NewRequest(http.MethodGet, "/api/workers/worker-detail", nil)
+	w := httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var result WorkerResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	require.Equal(t, "worker-detail", result.ID)
+	require.Equal(t, "detail worker", result.Name)
+	require.Equal(t, "offline", result.Status)
+	require.NotContains(t, w.Body.String(), "detail-token")
+	require.NotContains(t, w.Body.String(), "tokenHash")
+
+	req = httptest.NewRequest(http.MethodGet, "/api/workers/worker-missing", nil)
+	w = httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+}
