@@ -277,6 +277,20 @@ export const workersApi = {
         return unwrap(data);
     },
 
+    getRun: async (workerId: string, runId: string) => {
+        const { data } = await apiClient.GET("/api/workers/{workerId}/runs/{runId}", {
+            params: { path: { workerId, runId } },
+        });
+        return unwrap(data);
+    },
+
+    getRunOutput: async (workerId: string, runId: string, afterSequence = -1, limit = 512) => {
+        const { data } = await apiClient.GET("/api/workers/{workerId}/runs/{runId}/output", {
+            params: { path: { workerId, runId }, query: { afterSequence, limit } },
+        });
+        return unwrap(data);
+    },
+
     getCredentials: async (workerId: string) => {
         const { data } = await apiClient.GET("/api/workers/{workerId}/credentials", {
             params: { path: { workerId } },
