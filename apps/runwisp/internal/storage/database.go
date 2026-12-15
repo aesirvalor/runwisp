@@ -91,6 +91,7 @@ type RunRepository interface {
 type WorkerRepository interface {
 	CreateWorker(ctx context.Context, workerID, credentialID, name string, tokenHash [32]byte, now time.Time) error
 	CreateWorkerCredential(ctx context.Context, workerID, credentialID string, tokenHash [32]byte, now time.Time) error
+	ListWorkerCredentials(ctx context.Context, workerID string) ([]WorkerCredentialInfo, error)
 	AuthenticateWorkerCredential(ctx context.Context, token string) (WorkerCredentialRecord, error)
 	RevokeWorkerCredential(ctx context.Context, workerID, credentialID string, now time.Time) error
 	RegisterWorkerSession(ctx context.Context, workerID, credentialID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error
