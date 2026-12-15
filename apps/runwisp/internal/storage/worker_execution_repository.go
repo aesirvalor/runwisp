@@ -18,27 +18,27 @@ var (
 	ErrWorkerExecutionNotFound = errors.New("worker execution not found")
 	ErrWorkerExecutionConflict = errors.New("worker execution identity conflict")
 	ErrWorkerOutputSequenceGap = errors.New("worker output sequence gap")
-	ErrWorkerOutputConflict = errors.New("worker output sequence conflict")
-	ErrWorkerExecutionState   = errors.New("invalid worker execution state")
+	ErrWorkerOutputConflict    = errors.New("worker output sequence conflict")
+	ErrWorkerExecutionState    = errors.New("invalid worker execution state")
 )
 
 // WorkerExecution is the Controller's durable record of one Worker run.
 type WorkerExecution struct {
-	RunID                       string
-	WorkerID                    string
-	TaskID                      string
-	TaskName                    string
-	Status                      string
-	DispatchedAt                time.Time
-	AcceptedAt                  *time.Time
-	StartedAt                   *time.Time
-	LastHeartbeatAt             *time.Time
-	FinishedAt                  *time.Time
-	ExitCode                    *int
-	Error                       string
-	LastOutputSequence          int64
-	RejectionCode               string
-	CompletionStatus            string
+	RunID                        string
+	WorkerID                     string
+	TaskID                       string
+	TaskName                     string
+	Status                       string
+	DispatchedAt                 time.Time
+	AcceptedAt                   *time.Time
+	StartedAt                    *time.Time
+	LastHeartbeatAt              *time.Time
+	FinishedAt                   *time.Time
+	ExitCode                     *int
+	Error                        string
+	LastOutputSequence           int64
+	RejectionCode                string
+	CompletionStatus             string
 	CompletionLastOutputSequence int64
 }
 
@@ -454,11 +454,26 @@ func (db *SQLiteDatabase) ListWorkerExecutions(ctx context.Context, workerID str
 			return nil, err
 		}
 		rec.DispatchedAt = time.UnixMilli(dispatched.Int64).UTC()
-		if accepted.Valid { t := time.UnixMilli(accepted.Int64).UTC(); rec.AcceptedAt = &t }
-		if started.Valid { t := time.UnixMilli(started.Int64).UTC(); rec.StartedAt = &t }
-		if heartbeat.Valid { t := time.UnixMilli(heartbeat.Int64).UTC(); rec.LastHeartbeatAt = &t }
-		if finished.Valid { t := time.UnixMilli(finished.Int64).UTC(); rec.FinishedAt = &t }
-		if exit.Valid { v := int(exit.Int64); rec.ExitCode = &v }
+		if accepted.Valid {
+			t := time.UnixMilli(accepted.Int64).UTC()
+			rec.AcceptedAt = &t
+		}
+		if started.Valid {
+			t := time.UnixMilli(started.Int64).UTC()
+			rec.StartedAt = &t
+		}
+		if heartbeat.Valid {
+			t := time.UnixMilli(heartbeat.Int64).UTC()
+			rec.LastHeartbeatAt = &t
+		}
+		if finished.Valid {
+			t := time.UnixMilli(finished.Int64).UTC()
+			rec.FinishedAt = &t
+		}
+		if exit.Valid {
+			v := int(exit.Int64)
+			rec.ExitCode = &v
+		}
 		items = append(items, rec)
 	}
 	return items, rows.Err()
@@ -497,7 +512,6 @@ func isWorkerExecutionTerminal(status string) bool {
 		return false
 	}
 }
-
 
 // ReconcileWorkerExecutions resolves executions that the Worker no longer
 // reports as active after its initial durable outbox replay pass. Completing

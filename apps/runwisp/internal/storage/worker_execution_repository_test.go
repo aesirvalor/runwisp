@@ -279,7 +279,6 @@ func TestReconcileWorkerExecutionsMarksOldBootRunsInterrupted(t *testing.T) {
 	require.Equal(t, "succeeded", completed.Status)
 }
 
-
 func TestListWorkerExecutionsReturnsNewestFirstWithPagination(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)

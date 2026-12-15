@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/oklog/ulid/v2"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/cronspec"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
-	"github.com/oklog/ulid/v2"
 )
 
 type WorkerExecutionDefinitionCreateInput struct {
@@ -98,7 +98,7 @@ func (srv *Server) humaCreateWorkerExecutionDefinition(ctx context.Context, inpu
 	}
 	name, cronSpec, command, err := validateWorkerExecutionDefinition(input.Body.Name, input.Body.Cron, input.Body.Command)
 	if err != nil {
-		return nil, huma.Error400BadRequest("Invalid worker execution definition: "+err.Error())
+		return nil, huma.Error400BadRequest("Invalid worker execution definition: " + err.Error())
 	}
 	if err := srv.requireWorkerExecutionScheduler(input.Body.Enabled); err != nil {
 		return nil, err
@@ -174,7 +174,7 @@ func (srv *Server) humaUpdateWorkerExecutionDefinition(ctx context.Context, inpu
 	}
 	name, cronSpec, command, err := validateWorkerExecutionDefinition(input.Body.Name, input.Body.Cron, input.Body.Command)
 	if err != nil {
-		return nil, huma.Error400BadRequest("Invalid worker execution definition: "+err.Error())
+		return nil, huma.Error400BadRequest("Invalid worker execution definition: " + err.Error())
 	}
 	if err := srv.requireWorkerExecutionScheduler(input.Body.Enabled); err != nil {
 		return nil, err
@@ -269,9 +269,9 @@ func (srv *Server) registerWorkerExecutionDefinitionRoutes(api huma.API) {
 	}, srv.humaUpdateWorkerExecutionDefinition)
 	huma.Register(api, huma.Operation{
 		OperationID: "runWorkerExecutionNow", Method: http.MethodPost,
-		Path: "/api/workers/{workerId}/executions/{executionId}/run",
+		Path:    "/api/workers/{workerId}/executions/{executionId}/run",
 		Summary: "Dispatch a manual run to the assigned online worker",
-		Tags: []string{"Workers"}, DefaultStatus: http.StatusAccepted,
+		Tags:    []string{"Workers"}, DefaultStatus: http.StatusAccepted,
 	}, srv.humaRunWorkerExecutionNow)
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteWorkerExecutionDefinition", Method: http.MethodDelete,
@@ -279,7 +279,6 @@ func (srv *Server) registerWorkerExecutionDefinitionRoutes(api huma.API) {
 		Tags: []string{"Workers"}, DefaultStatus: http.StatusNoContent,
 	}, srv.humaDeleteWorkerExecutionDefinition)
 }
-
 
 type WorkerExecutionRunNowOutput struct {
 	Body struct {

@@ -56,9 +56,9 @@ func workerExecutionRunResponse(rec storage.WorkerExecution) WorkerExecutionRunR
 		AcceptedAt: rec.AcceptedAt, StartedAt: rec.StartedAt,
 		LastHeartbeatAt: rec.LastHeartbeatAt, FinishedAt: rec.FinishedAt,
 		ExitCode: rec.ExitCode, Error: rec.Error, LastOutputSequence: rec.LastOutputSequence,
-		CompletionStatus: rec.CompletionStatus,
+		CompletionStatus:             rec.CompletionStatus,
 		CompletionLastOutputSequence: rec.CompletionLastOutputSequence,
-		RejectionCode: rec.RejectionCode,
+		RejectionCode:                rec.RejectionCode,
 	}
 }
 
@@ -150,17 +150,17 @@ func (srv *Server) humaGetWorkerExecutionRunOutput(ctx context.Context, input *W
 func (srv *Server) registerWorkerExecutionRunRoutes(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "listWorkerExecutionRuns", Method: http.MethodGet,
-		Path: "/api/workers/{workerId}/runs",
+		Path:    "/api/workers/{workerId}/runs",
 		Summary: "List recent execution runs for a worker", Tags: []string{"Workers"},
 	}, srv.humaListWorkerExecutionRuns)
 	huma.Register(api, huma.Operation{
 		OperationID: "getWorkerExecutionRun", Method: http.MethodGet,
-		Path: "/api/workers/{workerId}/runs/{runId}",
+		Path:    "/api/workers/{workerId}/runs/{runId}",
 		Summary: "Get execution run status and timing", Tags: []string{"Workers"},
 	}, srv.humaGetWorkerExecutionRun)
 	huma.Register(api, huma.Operation{
 		OperationID: "getWorkerExecutionRunOutput", Method: http.MethodGet,
-		Path: "/api/workers/{workerId}/runs/{runId}/output",
+		Path:    "/api/workers/{workerId}/runs/{runId}/output",
 		Summary: "Read ordered stdout and stderr output chunks", Tags: []string{"Workers"},
 	}, srv.humaGetWorkerExecutionRunOutput)
 }

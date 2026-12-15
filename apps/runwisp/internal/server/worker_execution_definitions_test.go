@@ -147,7 +147,6 @@ func TestWorkerExecutionDefinitionCannotEnableWithoutScheduler(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }
 
-
 func TestWorkerExecutionRunNowRejectsOfflineWorker(t *testing.T) {
 	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
 
@@ -162,7 +161,6 @@ func TestWorkerExecutionRunNowRejectsOfflineWorker(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "assigned worker is offline")
 }
-
 
 func TestWorkerExecutionRunHistoryAndOutputAPI(t *testing.T) {
 	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
@@ -197,8 +195,8 @@ func TestWorkerExecutionRunHistoryAndOutputAPI(t *testing.T) {
 	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet, "/api/workers/worker-1/runs?limit=1", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var listed struct {
-		Items []WorkerExecutionRunResponse `json:"items"`
-		NextOffset *int `json:"nextOffset"`
+		Items      []WorkerExecutionRunResponse `json:"items"`
+		NextOffset *int                         `json:"nextOffset"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
 	require.Len(t, listed.Items, 1)
