@@ -22,7 +22,13 @@
             workersApi.getCredentials(workerId),
             workersApi.getRuns(workerId),
         ]);
-        return { worker, executions, credentials, runs: runsResponse.items ?? [] };
+        return {
+            worker,
+            executions,
+            credentials,
+            runs: runsResponse.items ?? [],
+            nextRunsOffset: runsResponse.nextOffset ?? null,
+        };
     });
 
     let newCredential = $state<{ credentialId: string; token: string } | null>(null);
@@ -30,6 +36,12 @@
     let revokingCredentialId = $state<string | null>(null);
     let credentialError = $state<string | null>(null);
     let copiedToken = $state(false);
+
+    type WorkerRun = Awaited<ReturnType<typeof workersApi.getRuns>>["items"][number];
+    let runHistory = $state<WorkerRun[]>([]);
+    let nextRunsOffset = $state<number | null>(null);
+    let loadingOlderRuns = $state(false);
+    let runsError = $state<string | null>(null);
 
     const commandPlaceholder = "#!/usr/bin/env bash\nset -euo pipefail\n";
 
@@ -54,6 +66,30 @@
             void workerData.fetch();
         }
     });
+
+    $effect(() => {
+        const data = workerData.data;
+        if (data) {
+            runHistory = data.runs;
+            nextRunsOffset = data.nextRunsOffset;
+            runsError = null;
+        }
+    });
+
+    async function loadOlderRuns() {
+        if (!workerId || nextRunsOffset === null || loadingOlderRuns) return;
+        loadingOlderRuns = true;
+        runsError = null;
+        try {
+            const response = await workersApi.getRuns(workerId, 50, nextRunsOffset);
+            runHistory = [...runHistory, ...(response.items ?? [])];
+            nextRunsOffset = response.nextOffset ?? null;
+        } catch (error) {
+            runsError = error instanceof Error ? error.message : "Failed to load older runs.";
+        } finally {
+            loadingOlderRuns = false;
+        }
+    }
 
     async function createCredential() {
         if (!workerId || credentialBusy) return;
@@ -228,7 +264,7 @@
             {@const worker = workerData.data.worker}
             {@const executions = workerData.data.executions}
             {@const credentials = workerData.data.credentials}
-            {@const runs = workerData.data.runs}
+
 
             <PageHeader title={worker.name}>
                 {#snippet subtitle()}
@@ -450,11 +486,11 @@
                     <span
                         class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
                     >
-                        {runs.length}
+                        {runHistory.length}
                     </span>
                 </div>
 
-                {#if runs.length === 0}
+                {#if runHistory.length === 0}
                     <div
                         class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted"
                     >
@@ -464,7 +500,7 @@
                     <div
                         class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised shadow-card"
                     >
-                        {#each runs as run (run.runId)}
+                        {#each runHistory as run (run.runId)}
                             <article class="space-y-3 border-b border-outline p-4 last:border-b-0">
                                 <div class="flex flex-wrap items-start justify-between gap-3">
                                     <div class="min-w-0">
@@ -531,8 +567,18 @@
                             </article>
                         {/each}
                     </div>
-                    {#if runs.length === 50}
-                        <p class="text-xs text-on-surface-faint">Showing the latest 50 runs.</p>
+                    {#if runsError}
+                        <p role="alert" class="text-sm text-danger">{runsError}</p>
+                    {/if}
+                    {#if nextRunsOffset !== null}
+                        <button
+                            type="button"
+                            onclick={() => void loadOlderRuns()}
+                            disabled={loadingOlderRuns}
+                            class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {loadingOlderRuns ? "Loading…" : "Load older runs"}
+                        </button>
                     {/if}
                 {/if}
             </section>
