@@ -63,6 +63,7 @@
         if (path === "/") return "overview";
         if (path.startsWith("/runs")) return "runs";
         if (path.startsWith("/notifications")) return "notifications";
+        if (path.startsWith("/workers")) return "workers";
         return "";
     });
 
@@ -72,7 +73,9 @@
 
     // One title per route, owned here: a <title> in a page's own svelte:head
     // is not restored when navigating away, so the previous page's title stuck.
-    let pageTitle = $derived(activePage === "notifications" ? "Notifications" : activeTaskName);
+    let pageTitle = $derived(
+        activePage === "notifications" ? "Notifications" : activePage === "workers" ? "Workers" : activeTaskName,
+    );
 
     let activeTask = $derived(taskStore.items.find((t) => t.name === activeTaskName));
 
