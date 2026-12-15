@@ -15,6 +15,7 @@ import (
 
 	"github.com/runwisp/runwisp/apps/runwisp/internal/model"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/runtime"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
 	"github.com/stretchr/testify/require"
 )
 
@@ -160,4 +161,76 @@ func TestWorkerExecutionRunNowRejectsOfflineWorker(t *testing.T) {
 		"/api/workers/worker-1/executions/"+created.ID+"/run", "")
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "assigned worker is offline")
+}
+
+
+func TestWorkerExecutionRunHistoryAndOutputAPI(t *testing.T) {
+	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
+	ctx := context.Background()
+
+	w := workerExecutionDefinitionRequest(t, srv, http.MethodPost, "/api/workers/worker-1/executions",
+		`{"name":"History backup","cron":"0 2 * * *","command":"echo backup","enabled":false}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var definition WorkerExecutionDefinitionResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &definition))
+
+	now := time.Now().UTC()
+	run, created, err := srv.workerDB.CreateDispatchedWorkerExecution(
+		ctx, "worker-1", "01JFAKEHISTORYRUN0000000000", definition.ID, definition.Name, now,
+	)
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NoError(t, srv.workerDB.AcceptWorkerExecution(ctx, "worker-1", run.RunID, definition.ID, now.Add(time.Second)))
+	require.NoError(t, srv.workerDB.StartWorkerExecution(ctx, "worker-1", run.RunID, definition.ID, now.Add(2*time.Second)))
+	_, err = srv.workerDB.AppendWorkerExecutionOutput(ctx, "worker-1", run.RunID, definition.ID,
+		storage.WorkerExecutionOutputChunk{Sequence: 0, Stream: "stdout", Data: "hello\n"}, now.Add(3*time.Second))
+	require.NoError(t, err)
+	_, err = srv.workerDB.AppendWorkerExecutionOutput(ctx, "worker-1", run.RunID, definition.ID,
+		storage.WorkerExecutionOutputChunk{Sequence: 1, Stream: "stderr", Data: "warning\n"}, now.Add(4*time.Second))
+	require.NoError(t, err)
+
+	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet, "/api/workers/worker-1/runs?limit=1", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var listed struct {
+		Items []WorkerExecutionRunResponse `json:"items"`
+		NextOffset *int `json:"nextOffset"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
+	require.Len(t, listed.Items, 1)
+	require.Equal(t, run.RunID, listed.Items[0].RunID)
+	require.NotNil(t, listed.NextOffset)
+
+	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet,
+		"/api/workers/worker-1/runs/"+run.RunID, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var detail WorkerExecutionRunResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
+	require.Equal(t, run.RunID, detail.RunID)
+	require.Equal(t, definition.ID, detail.ExecutionID)
+	require.Equal(t, "running", detail.Status)
+
+	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet,
+		"/api/workers/worker-1/runs/"+run.RunID+"/output", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var output struct {
+		Items []WorkerExecutionOutputChunkResponse `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &output))
+	require.Len(t, output.Items, 2)
+	require.Equal(t, int64(0), output.Items[0].Sequence)
+	require.Equal(t, "stdout", output.Items[0].Stream)
+	require.Equal(t, "hello\n", output.Items[0].Data)
+	require.Equal(t, int64(1), output.Items[1].Sequence)
+	require.Equal(t, "stderr", output.Items[1].Stream)
+
+	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet,
+		"/api/workers/worker-1/runs/"+run.RunID+"/output?afterSequence=0", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &output))
+	require.Len(t, output.Items, 1)
+	require.Equal(t, int64(1), output.Items[0].Sequence)
+
+	w = workerExecutionDefinitionRequest(t, srv, http.MethodGet,
+		"/api/workers/missing-worker/runs/"+run.RunID, "")
+	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }
