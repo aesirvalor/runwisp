@@ -33,6 +33,8 @@ const (
 	EventTasksChanged             EventType = "tasks.changed"
 	EventWorkerConnectionRejected EventType = "worker.connection_rejected"
 	EventWorkerExecutionUpdated   EventType = "worker.execution.updated"
+	EventWorkerExecutionHeartbeat EventType = "worker.execution.heartbeat"
+	EventWorkerExecutionOutput    EventType = "worker.execution.output"
 )
 
 // AllEventTypes lists the run/log lifecycle events SubscribeAll fans out to.
@@ -53,6 +55,8 @@ var AllEventTypes = []EventType{
 	EventLogDiskPressure,
 	EventServiceFatal,
 	EventWorkerExecutionUpdated,
+	EventWorkerExecutionHeartbeat,
+	EventWorkerExecutionOutput,
 }
 
 // EventData is a sealed-union marker; the eventData() method exists only to constrain
@@ -80,6 +84,8 @@ func (ConfigStaleEvent) eventData()              {}
 func (TasksChangedEvent) eventData()             {}
 func (WorkerConnectionRejectedEvent) eventData() {}
 func (WorkerExecutionUpdatedEvent) eventData()   {}
+func (WorkerExecutionHeartbeatEvent) eventData() {}
+func (WorkerExecutionOutputEvent) eventData()    {}
 
 // SystemSampleEvent carries a periodic system resource snapshot pushed to live
 // dashboards so they don't poll /api/system. Uptime is formatted server-side
@@ -120,6 +126,22 @@ type WorkerExecutionUpdatedEvent struct {
 	RunID    string `json:"runId"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
+}
+
+// WorkerExecutionHeartbeatEvent reports a supervisor heartbeat received for a run.
+// It is distinct from the WebSocket transport Ping/Pong used for session liveness.
+type WorkerExecutionHeartbeatEvent struct {
+	WorkerID string    `json:"workerId"`
+	RunID    string    `json:"runId"`
+	SentAt   time.Time `json:"sentAt"`
+}
+
+// WorkerExecutionOutputEvent announces that an output chunk is durable in SQLite.
+// Clients fetch chunks after AfterSequence rather than receiving output bytes over SSE.
+type WorkerExecutionOutputEvent struct {
+	WorkerID      string `json:"workerId"`
+	RunID         string `json:"runId"`
+	AfterSequence int64  `json:"afterSequence"`
 }
 
 // RunEvent tracks lifecycle updates for a run.
