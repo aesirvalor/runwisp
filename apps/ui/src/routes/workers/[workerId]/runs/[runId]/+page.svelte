@@ -2,17 +2,24 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 <script lang="ts">
+    import { onMount, tick } from "svelte";
     import { resolve } from "$app/paths";
     import { page } from "$app/stores";
     import { ArrowLeft, RefreshCw } from "@lucide/svelte";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
     import { workersApi } from "$lib/api";
+    import { appEventStream } from "$lib/stores/app-stream";
     import { AsyncData } from "$lib/utils/async-data.svelte";
 
     const workerId = $derived($page.params.workerId);
     const runId = $derived($page.params.runId);
     const OUTPUT_PAGE_SIZE = 512;
+    const INITIAL_OUTPUT_LINES = 100;
     type OutputChunk = { sequence: number; stream: string; data: string };
+    type LogEntry =
+        | { id: string; kind: "output"; chunk: OutputChunk }
+        | { id: string; kind: "heartbeat"; sentAt: string };
+    const terminalStatuses = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"]);
 
     const runData = new AsyncData(async () => {
         if (!workerId || !runId) {
@@ -21,25 +28,62 @@
         return workersApi.getRun(workerId, runId);
     });
     let output = $state<OutputChunk[]>([]);
+    let logEntries = $state<LogEntry[]>([]);
+    let outputContainer = $state<HTMLDivElement>();
     let hasMoreOutput = $state(false);
     let loadingOutput = $state(false);
     let outputError = $state<string | null>(null);
+    let initialOutputLoaded = false;
 
-    async function loadOutput(reset = false) {
+    function isTerminal(): boolean {
+        return terminalStatuses.has(runData.data?.status ?? "");
+    }
+
+    function countLines(chunks: OutputChunk[]): number {
+        return chunks.reduce((total, chunk) => total + (chunk.data.match(/\\n/g)?.length ?? 0), 0);
+    }
+
+    async function appendOutput(items: OutputChunk[]) {
+        if (items.length === 0) return;
+        const wasAtBottom = outputContainer
+            ? outputContainer.scrollHeight - outputContainer.scrollTop - outputContainer.clientHeight < 40
+            : true;
+        const known = new Set(output.map((chunk) => chunk.sequence));
+        const fresh = items.filter((chunk) => !known.has(chunk.sequence));
+        if (fresh.length === 0) return;
+        output = [...output, ...fresh].sort((a, b) => a.sequence - b.sequence);
+        logEntries = [...logEntries, ...fresh.map((chunk) => ({
+            id: `output-${chunk.sequence}`, kind: "output" as const, chunk,
+        }))];
+        await tick();
+        if (wasAtBottom && outputContainer) outputContainer.scrollTop = outputContainer.scrollHeight;
+    }
+
+    async function loadOutput(reset = false, initial = false) {
         if (!workerId || !runId || loadingOutput) return;
         loadingOutput = true;
         outputError = null;
         try {
-            const afterSequence = reset ? -1 : (output.at(-1)?.sequence ?? -1);
-            const response = await workersApi.getRunOutput(
-                workerId,
-                runId,
-                afterSequence,
-                OUTPUT_PAGE_SIZE,
-            );
-            const items = response.items ?? [];
-            output = reset ? items : [...output, ...items];
-            hasMoreOutput = items.length === OUTPUT_PAGE_SIZE;
+            if (reset) {
+                output = [];
+                logEntries = [];
+                initialOutputLoaded = false;
+            }
+            let afterSequence = output.at(-1)?.sequence ?? -1;
+            let keepLoading = true;
+            while (keepLoading) {
+                const response = await workersApi.getRunOutput(
+                    workerId, runId, afterSequence, OUTPUT_PAGE_SIZE,
+                );
+                const items = (response.items ?? []) as OutputChunk[];
+                await appendOutput(items);
+                if (items.length > 0) afterSequence = items[items.length - 1].sequence;
+                const enoughLines = initial && countLines(output) >= INITIAL_OUTPUT_LINES;
+                keepLoading = items.length === OUTPUT_PAGE_SIZE && !enoughLines;
+                if (!initial) keepLoading = false;
+            }
+            hasMoreOutput = false;
+            initialOutputLoaded = true;
         } catch (error) {
             outputError =
                 error instanceof Error ? error.message : "Failed to load execution output.";
@@ -48,16 +92,67 @@
         }
     }
 
+    async function fetchNewOutput() {
+        if (!workerId || !runId || loadingOutput || isTerminal()) return;
+        loadingOutput = true;
+        try {
+            const response = await workersApi.getRunOutput(
+                workerId, runId, output.at(-1)?.sequence ?? -1, OUTPUT_PAGE_SIZE,
+            );
+            await appendOutput((response.items ?? []) as OutputChunk[]);
+        } catch (error) {
+            outputError = error instanceof Error ? error.message : "Failed to update execution output.";
+        } finally {
+            loadingOutput = false;
+        }
+    }
+
     function refreshRun() {
         void runData.fetch();
-        void loadOutput(true);
+        void loadOutput(true, true);
     }
 
     $effect(() => {
         if (workerId && runId) {
             void runData.fetch();
-            void loadOutput(true);
+            void loadOutput(true, true);
         }
+    });
+
+    onMount(() => {
+        let active = true;
+        const unsubscribeOutput = appEventStream.subscribe("worker.execution.output", (data) => {
+            if (!active || isTerminal()) return;
+            try {
+                const event = JSON.parse(data) as { workerId?: string; runId?: string };
+                if (event.workerId === workerId && event.runId === runId) void fetchNewOutput();
+            } catch {
+                // Ignore malformed or unrelated SSE payloads.
+            }
+        });
+        const unsubscribeHeartbeat = appEventStream.subscribe("worker.execution.heartbeat", (data) => {
+            if (!active || isTerminal()) return;
+            try {
+                const event = JSON.parse(data) as { workerId?: string; runId?: string; sentAt?: string };
+                if (event.workerId !== workerId || event.runId !== runId || !event.sentAt) return;
+                const id = `heartbeat-${event.sentAt}`;
+                if (logEntries.some((entry) => entry.id === id)) return;
+                const wasAtBottom = outputContainer
+                    ? outputContainer.scrollHeight - outputContainer.scrollTop - outputContainer.clientHeight < 40
+                    : true;
+                logEntries = [...logEntries, { id, kind: "heartbeat", sentAt: event.sentAt }];
+                void tick().then(() => {
+                    if (wasAtBottom && outputContainer) outputContainer.scrollTop = outputContainer.scrollHeight;
+                });
+            } catch {
+                // Ignore malformed or unrelated SSE payloads.
+            }
+        });
+        return () => {
+            active = false;
+            unsubscribeOutput();
+            unsubscribeHeartbeat();
+        };
     });
 
     function formatDate(value: string | undefined): string {
@@ -186,35 +281,28 @@
                         {outputError}
                     </p>
                 {/if}
-                {#if output.length > 0}
-                    <div class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised">
-                        {#each output as chunk (chunk.sequence)}
-                            <div class="border-b border-outline last:border-b-0">
-                                <div
-                                    class="flex items-center justify-between bg-surface-sunken px-3 py-2 text-xs"
-                                >
-                                    <span class="font-mono text-on-surface">{chunk.stream}</span>
-                                    <span class="font-mono text-on-surface-muted">
-                                        #{chunk.sequence}
-                                    </span>
+                {#if logEntries.length > 0}
+                    <div
+                        bind:this={outputContainer}
+                        class="max-h-[60vh] overflow-auto rounded-[3px] border border-outline bg-surface-raised"
+                    >
+                        {#each logEntries as entry (entry.id)}
+                            {#if entry.kind === "output"}
+                                <div class="border-b border-outline last:border-b-0">
+                                    <div class="flex items-center justify-between bg-surface-sunken px-3 py-1.5 text-xs">
+                                        <span class="font-mono text-on-surface">{entry.chunk.stream}</span>
+                                        <span class="font-mono text-on-surface-muted">#{entry.chunk.sequence}</span>
+                                    </div>
+                                    <pre class="overflow-x-auto p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-on-surface">{entry.chunk.data}</pre>
                                 </div>
-                                <pre
-                                    class="overflow-x-auto p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-on-surface">{chunk.data}</pre>
-                            </div>
+                            {:else}
+                                <div class="border-b border-outline bg-surface-sunken/50 px-3 py-2 text-xs text-on-surface-muted">
+                                    <span class="font-semibold text-on-surface">[heartbeat]</span>
+                                    <span class="ml-2">{formatDate(entry.sentAt)} — Supervisor heartbeat received</span>
+                                </div>
+                            {/if}
                         {/each}
                     </div>
-                    {#if hasMoreOutput}
-                        <div class="flex justify-center">
-                            <button
-                                type="button"
-                                onclick={() => void loadOutput()}
-                                disabled={loadingOutput}
-                                class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                {loadingOutput ? "Loading…" : "Load more output"}
-                            </button>
-                        </div>
-                    {/if}
                 {:else if loadingOutput}
                     <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
                         Loading execution output…
