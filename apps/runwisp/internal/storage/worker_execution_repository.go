@@ -431,14 +431,32 @@ func (db *SQLiteDatabase) GetWorkerExecution(ctx context.Context, workerID, runI
 
 // ListWorkerExecutions returns recent runs for one Worker, newest first.
 func (db *SQLiteDatabase) ListWorkerExecutions(ctx context.Context, workerID string, limit, offset int) ([]WorkerExecution, error) {
+	return db.ListWorkerExecutionsFiltered(ctx, workerID, limit, offset, nil, nil)
+}
+
+// ListWorkerExecutionsFiltered returns runs in the optional dispatched-at
+// interval [from, to), newest first. Bounds are absolute instants.
+func (db *SQLiteDatabase) ListWorkerExecutionsFiltered(ctx context.Context, workerID string, limit, offset int, from, to *time.Time) ([]WorkerExecution, error) {
 	if workerID == "" || limit < 1 || limit > 200 || offset < 0 {
 		return nil, fmt.Errorf("worker ID, limit (1-200), and non-negative offset are required")
+	}
+	if from != nil && to != nil && !from.Before(*to) {
+		return nil, fmt.Errorf("from must be earlier than to")
+	}
+	var fromMS, toMS int64
+	if from != nil {
+		fromMS = from.UTC().UnixMilli()
+	}
+	if to != nil {
+		toMS = to.UTC().UnixMilli()
 	}
 	rows, err := db.db.QueryContext(ctx, `SELECT run_id, worker_id, task_id, task_name, status, dispatched_at_ms, accepted_at_ms,
 		started_at_ms, last_heartbeat_at_ms, finished_at_ms, exit_code, error, last_output_sequence, completion_status,
 		rejection_code, completion_last_output_sequence
-		FROM worker_executions WHERE worker_id=? ORDER BY dispatched_at_ms DESC, run_id DESC LIMIT ? OFFSET ?`,
-		workerID, limit, offset)
+		FROM worker_executions
+		WHERE worker_id=? AND (?=0 OR dispatched_at_ms>=?) AND (?=0 OR dispatched_at_ms<?)
+		ORDER BY dispatched_at_ms DESC, run_id DESC LIMIT ? OFFSET ?`,
+		workerID, fromMS, fromMS, toMS, toMS, limit, offset)
 	if err != nil {
 		return nil, err
 	}
