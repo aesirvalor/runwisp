@@ -255,6 +255,20 @@ export const workersApi = {
         const { data } = await apiClient.GET("/api/workers");
         return unwrap(data).items ?? [];
     },
+
+    getById: async (workerId: string) => {
+        const { data } = await apiClient.GET("/api/workers/{workerId}", {
+            params: { path: { workerId } },
+        });
+        return unwrap(data);
+    },
+
+    getExecutionDefinitions: async (workerId: string) => {
+        const { data } = await apiClient.GET("/api/workers/{workerId}/executions", {
+            params: { path: { workerId } },
+        });
+        return unwrap(data).items ?? [];
+    },
 };
 
 export const systemApi = {
