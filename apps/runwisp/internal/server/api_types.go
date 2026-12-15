@@ -414,6 +414,9 @@ type RunCompletedEvent RunEventBody
 type RunFailedEvent RunEventBody
 type RunUpdatedEvent RunEventBody
 type RunDeletedSSEEvent events.RunDeletedEvent
+type WorkerExecutionUpdatedSSEEvent events.WorkerExecutionUpdatedEvent
+type WorkerExecutionHeartbeatSSEEvent events.WorkerExecutionHeartbeatEvent
+type WorkerExecutionOutputSSEEvent events.WorkerExecutionOutputEvent
 type PingEvent struct{}
 
 // ResyncEvent tells a reconnecting client its resume cursor cannot be satisfied.
