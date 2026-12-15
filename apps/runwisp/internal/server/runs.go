@@ -244,9 +244,10 @@ func (srv *Server) registerProtectedHumaRoutes(r chi.Router) {
 		Tags:        []string{"Logs"},
 	}, srv.humaSearchLogs)
 
-	if srv.workerDB != nil {
-		srv.registerWorkerManagementRoutes(protectedAPI)
-	}
+	// Keep the complete Worker API in OpenAPI even when this server instance
+	// has no Controller-side Worker repository configured. Handlers return
+	// 503 in that case; only the WebSocket transport requires a live repository.
+	srv.registerWorkerManagementRoutes(protectedAPI)
 	srv.registerLocalCredentialsRoute(protectedAPI)
 	srv.registerViewerPasswordRoute(protectedAPI)
 	srv.registerCreateLaunchTicketRoute(protectedAPI)
