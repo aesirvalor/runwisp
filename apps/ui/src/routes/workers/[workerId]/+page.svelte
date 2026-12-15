@@ -16,12 +16,13 @@
             throw new Error("Worker ID is missing from the route.");
         }
 
-        const [worker, executions, credentials] = await Promise.all([
+        const [worker, executions, credentials, runsResponse] = await Promise.all([
             workersApi.getById(workerId),
             workersApi.getExecutionDefinitions(workerId),
             workersApi.getCredentials(workerId),
+            workersApi.getRuns(workerId),
         ]);
-        return { worker, executions, credentials };
+        return { worker, executions, credentials, runs: runsResponse.items ?? [] };
     });
 
     let newCredential = $state<{ credentialId: string; token: string } | null>(null);
@@ -93,6 +94,19 @@
         const date = new Date(value);
         return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
     }
+
+    function formatDuration(startedAt: string | undefined, finishedAt: string | undefined): string {
+        if (!startedAt || !finishedAt) return "—";
+        const duration = new Date(finishedAt).getTime() - new Date(startedAt).getTime();
+        if (!Number.isFinite(duration) || duration < 0) return "—";
+        if (duration < 1000) return `${duration} ms`;
+        const seconds = Math.floor(duration / 1000);
+        if (seconds < 60) return `${seconds}s`;
+        const minutes = Math.floor(seconds / 60);
+        if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+        const hours = Math.floor(minutes / 60);
+        return `${hours}h ${minutes % 60}m`;
+    }
 </script>
 
 <div class="mx-auto max-w-5xl space-y-4">
@@ -109,6 +123,7 @@
             {@const worker = workerData.data.worker}
             {@const executions = workerData.data.executions}
             {@const credentials = workerData.data.credentials}
+            {@const runs = workerData.data.runs}
 
             <PageHeader title={worker.name}>
                 {#snippet subtitle()}
@@ -292,6 +307,82 @@
                             </div>
                         {/each}
                     </div>
+                {/if}
+            </section>
+
+            <section class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="font-semibold text-on-surface">Recent run history</h2>
+                        <p class="mt-1 text-sm text-on-surface-muted">
+                            The latest execution runs assigned to this worker
+                        </p>
+                    </div>
+                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                        {runs.length}
+                    </span>
+                </div>
+
+                {#if runs.length === 0}
+                    <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised p-4 text-sm text-on-surface-muted">
+                        No execution runs have been recorded for this worker yet.
+                    </div>
+                {:else}
+                    <div class="overflow-hidden rounded-[3px] border border-outline bg-surface-raised shadow-card">
+                        {#each runs as run (run.runId)}
+                            <article class="space-y-3 border-b border-outline p-4 last:border-b-0">
+                                <div class="flex flex-wrap items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <h3 class="font-semibold text-on-surface">{run.executionName}</h3>
+                                        <p class="mt-1 font-mono text-xs break-all text-on-surface-muted">
+                                            {run.runId}
+                                        </p>
+                                    </div>
+                                    <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface">
+                                        {run.status}
+                                    </span>
+                                </div>
+
+                                <div class="grid gap-3 text-sm sm:grid-cols-3">
+                                    <div>
+                                        <p class="text-xs text-on-surface-faint">Dispatched</p>
+                                        <p class="mt-1 text-on-surface">{formatDate(run.dispatchedAt)}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs text-on-surface-faint">Started</p>
+                                        <p class="mt-1 text-on-surface">{formatDate(run.startedAt)}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs text-on-surface-faint">Finished</p>
+                                        <p class="mt-1 text-on-surface">{formatDate(run.finishedAt)}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs text-on-surface-faint">Duration</p>
+                                        <p class="mt-1 font-mono text-on-surface">
+                                            {formatDuration(run.startedAt, run.finishedAt)}
+                                        </p>
+                                    </div>
+                                    {#if run.exitCode !== undefined && run.exitCode !== null}
+                                        <div>
+                                            <p class="text-xs text-on-surface-faint">Exit code</p>
+                                            <p class="mt-1 font-mono text-on-surface">{run.exitCode}</p>
+                                        </div>
+                                    {/if}
+                                </div>
+
+                                {#if run.error || run.rejectionCode}
+                                    <p class="border-t border-outline pt-3 text-sm text-danger">
+                                        {run.error || `Rejected: ${run.rejectionCode}`}
+                                    </p>
+                                {/if}
+                            </article>
+                        {/each}
+                    </div>
+                    {#if runs.length === 50}
+                        <p class="text-xs text-on-surface-faint">
+                            Showing the latest 50 runs.
+                        </p>
+                    {/if}
                 {/if}
             </section>
 
