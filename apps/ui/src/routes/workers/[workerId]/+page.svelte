@@ -42,6 +42,11 @@
     let nextRunsOffset = $state<number | null>(null);
     let loadingOlderRuns = $state(false);
     let runsError = $state<string | null>(null);
+    type RunDateFilter = "all" | "today" | "yesterday" | "7d" | "custom";
+    let runDateFilter = $state<RunDateFilter>("all");
+    let customFrom = $state("");
+    let customTo = $state("");
+    let applyingRunFilter = $state(false);
 
     const commandPlaceholder = "#!/usr/bin/env bash\nset -euo pipefail\n";
 
@@ -76,12 +81,70 @@
         }
     });
 
+    function localDayStart(date: Date): Date {
+        return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    }
+
+    function getRunDateBounds(): { from?: string; to?: string } {
+        const today = localDayStart(new Date());
+        const tomorrow = new Date(today);
+        tomorrow.setDate(tomorrow.getDate() + 1);
+
+        if (runDateFilter === "today") {
+            return { from: today.toISOString(), to: tomorrow.toISOString() };
+        }
+        if (runDateFilter === "yesterday") {
+            const yesterday = new Date(today);
+            yesterday.setDate(yesterday.getDate() - 1);
+            return { from: yesterday.toISOString(), to: today.toISOString() };
+        }
+        if (runDateFilter === "7d") {
+            const sevenDaysAgo = new Date(today);
+            sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+            return { from: sevenDaysAgo.toISOString(), to: tomorrow.toISOString() };
+        }
+        if (runDateFilter === "custom") {
+            const bounds: { from?: string; to?: string } = {};
+            if (customFrom) {
+                const [year, month, day] = customFrom.split("-").map(Number);
+                bounds.from = new Date(year, month - 1, day).toISOString();
+            }
+            if (customTo) {
+                const [year, month, day] = customTo.split("-").map(Number);
+                const end = new Date(year, month - 1, day + 1);
+                bounds.to = end.toISOString();
+            }
+            return bounds;
+        }
+        return {};
+    }
+
+    async function applyRunDateFilter() {
+        if (!workerId || applyingRunFilter) return;
+        const bounds = getRunDateBounds();
+        if (bounds.from && bounds.to && new Date(bounds.from) >= new Date(bounds.to)) {
+            runsError = "The start date must be on or before the end date.";
+            return;
+        }
+        applyingRunFilter = true;
+        runsError = null;
+        try {
+            const response = await workersApi.getRuns(workerId, 50, 0, bounds);
+            runHistory = response.items ?? [];
+            nextRunsOffset = response.nextOffset ?? null;
+        } catch (error) {
+            runsError = error instanceof Error ? error.message : "Failed to filter run history.";
+        } finally {
+            applyingRunFilter = false;
+        }
+    }
+
     async function loadOlderRuns() {
         if (!workerId || nextRunsOffset === null || loadingOlderRuns) return;
         loadingOlderRuns = true;
         runsError = null;
         try {
-            const response = await workersApi.getRuns(workerId, 50, nextRunsOffset);
+            const response = await workersApi.getRuns(workerId, 50, nextRunsOffset, getRunDateBounds());
             runHistory = [...runHistory, ...(response.items ?? [])];
             nextRunsOffset = response.nextOffset ?? null;
         } catch (error) {
@@ -480,7 +543,7 @@
                     <div>
                         <h2 class="font-semibold text-on-surface">Recent run history</h2>
                         <p class="mt-1 text-sm text-on-surface-muted">
-                            The latest execution runs assigned to this worker
+                            Execution runs assigned to this worker
                         </p>
                     </div>
                     <span
@@ -488,6 +551,48 @@
                     >
                         {runHistory.length}
                     </span>
+                </div>
+
+                <div class="flex flex-wrap items-end gap-3 rounded-[3px] border border-outline bg-surface-raised p-3">
+                    <label class="flex flex-col gap-1 text-xs text-on-surface-muted">
+                        Date range
+                        <select
+                            class="min-w-36 rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                            bind:value={runDateFilter}
+                        >
+                            <option value="all">All dates</option>
+                            <option value="today">Today</option>
+                            <option value="yesterday">Yesterday</option>
+                            <option value="7d">Last 7 days</option>
+                            <option value="custom">Custom range</option>
+                        </select>
+                    </label>
+                    {#if runDateFilter === "custom"}
+                        <label class="flex flex-col gap-1 text-xs text-on-surface-muted">
+                            From
+                            <input
+                                type="date"
+                                bind:value={customFrom}
+                                class="rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                            />
+                        </label>
+                        <label class="flex flex-col gap-1 text-xs text-on-surface-muted">
+                            To
+                            <input
+                                type="date"
+                                bind:value={customTo}
+                                class="rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                            />
+                        </label>
+                    {/if}
+                    <button
+                        type="button"
+                        onclick={() => void applyRunDateFilter()}
+                        disabled={applyingRunFilter || loadingOlderRuns}
+                        class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {applyingRunFilter ? "Applying…" : "Apply filter"}
+                    </button>
                 </div>
 
                 {#if runHistory.length === 0}
