@@ -30,10 +30,8 @@
     let output = $state<OutputChunk[]>([]);
     let logEntries = $state<LogEntry[]>([]);
     let outputContainer = $state<HTMLDivElement>();
-    let hasMoreOutput = $state(false);
     let loadingOutput = $state(false);
     let outputError = $state<string | null>(null);
-    let initialOutputLoaded = false;
 
     function isTerminal(): boolean {
         return terminalStatuses.has(runData.data?.status ?? "");
@@ -67,7 +65,6 @@
             if (reset) {
                 output = [];
                 logEntries = [];
-                initialOutputLoaded = false;
             }
             let afterSequence = output.at(-1)?.sequence ?? -1;
             let keepLoading = true;
@@ -82,8 +79,6 @@
                 keepLoading = items.length === OUTPUT_PAGE_SIZE && !enoughLines;
                 if (!initial) keepLoading = false;
             }
-            hasMoreOutput = false;
-            initialOutputLoaded = true;
         } catch (error) {
             outputError =
                 error instanceof Error ? error.message : "Failed to load execution output.";
@@ -112,13 +107,6 @@
         void loadOutput(true, true);
     }
 
-    $effect(() => {
-        if (workerId && runId) {
-            void runData.fetch();
-            void loadOutput(true, true);
-        }
-    });
-
     onMount(() => {
         let active = true;
         const unsubscribeOutput = appEventStream.subscribe("worker.execution.output", (data) => {
@@ -126,6 +114,15 @@
             try {
                 const event = JSON.parse(data) as { workerId?: string; runId?: string };
                 if (event.workerId === workerId && event.runId === runId) void fetchNewOutput();
+            } catch {
+                // Ignore malformed or unrelated SSE payloads.
+            }
+        });
+        const unsubscribeStatus = appEventStream.subscribe("worker.execution.updated", (data) => {
+            if (!active) return;
+            try {
+                const event = JSON.parse(data) as { workerId?: string; runId?: string };
+                if (event.workerId === workerId && event.runId === runId) void runData.fetch();
             } catch {
                 // Ignore malformed or unrelated SSE payloads.
             }
@@ -152,7 +149,17 @@
             active = false;
             unsubscribeOutput();
             unsubscribeHeartbeat();
+            unsubscribeStatus();
         };
+        void (async () => {
+            await runData.fetch();
+            if (!active) return;
+            const latestHeartbeat = runData.data?.lastHeartbeatAt;
+            if (latestHeartbeat) {
+                logEntries = [{ id: `heartbeat-${latestHeartbeat}`, kind: "heartbeat", sentAt: latestHeartbeat }];
+            }
+            await loadOutput(true, true);
+        })();
     });
 
     function formatDate(value: string | undefined): string {
