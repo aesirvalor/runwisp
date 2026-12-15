@@ -250,6 +250,13 @@ export const runsApi = {
     },
 };
 
+export const workersApi = {
+    getAll: async () => {
+        const { data } = await apiClient.GET("/api/workers");
+        return unwrap(data).items ?? [];
+    },
+};
+
 export const systemApi = {
     getInfo: async () => {
         const { data } = await apiClient.GET("/api/daemon");
