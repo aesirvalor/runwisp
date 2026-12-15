@@ -128,3 +128,32 @@ func TestListWorkersReturnsEmptySlice(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, workers)
 }
+
+func TestListWorkerCredentialsReturnsAuditMetadataOnly(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	token1, token2 := "rwk_first_secret", "rwk_second_secret"
+	require.NoError(t, db.CreateWorker(ctx, "worker-audit", "credential-first", "audit worker", sha256.Sum256([]byte(token1)), now))
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-audit", "credential-second", sha256.Sum256([]byte(token2)), now.Add(time.Minute)))
+	_, err = db.AuthenticateWorkerCredential(ctx, token1)
+	require.NoError(t, err)
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-audit", "credential-first", now.Add(2*time.Minute)))
+
+	items, err := db.ListWorkerCredentials(ctx, "worker-audit")
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.Equal(t, "credential-second", items[0].ID)
+	require.Nil(t, items[0].LastUsedAt)
+	require.Nil(t, items[0].RevokedAt)
+	require.Equal(t, "credential-first", items[1].ID)
+	require.NotNil(t, items[1].LastUsedAt)
+	require.NotNil(t, items[1].RevokedAt)
+	require.Equal(t, now, *items[1].LastUsedAt)
+	require.Equal(t, now.Add(2*time.Minute), *items[1].RevokedAt)
+
+	_, err = db.ListWorkerCredentials(ctx, "worker-missing")
+	require.ErrorIs(t, err, ErrWorkerNotFound)
+}
