@@ -108,6 +108,7 @@
         {#if workerData.data}
             {@const worker = workerData.data.worker}
             {@const executions = workerData.data.executions}
+            {@const credentials = workerData.data.credentials}
 
             <PageHeader title={worker.name}>
                 {#snippet subtitle()}
