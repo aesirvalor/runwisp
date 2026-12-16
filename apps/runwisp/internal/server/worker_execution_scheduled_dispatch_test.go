@@ -143,6 +143,7 @@ func TestWorkerScheduledDispatchFailsImmediatelyAtCapacity(t *testing.T) {
 	// Report one already-running execution, filling the only available slot.
 	send("worker:session:ready", workerprotocol.WorkerSessionReady{
 		BootID: "boot-at-capacity",
+		SentAtMs:    time.Now().UnixMilli(),
 		ActiveCount: 1,
 		Capacity: 1,
 		ActiveExecutions: []workerprotocol.WorkerExecutionRef{
