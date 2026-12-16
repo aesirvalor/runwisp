@@ -426,3 +426,93 @@ func TestManagerFlushesOutputWhenBufferReachesThreshold(t *testing.T) {
 		if message.Type == "execution:completed" { break }
 	}
 }
+
+
+func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 2)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	dispatches := []workerprotocol.WorkerExecutionDispatch{
+		{RunID: "manager-run-concurrent-1", TaskID: "task-1", TaskName: "Concurrent run one", Script: "sleep 30"},
+		{RunID: "manager-run-concurrent-2", TaskID: "task-2", TaskName: "Concurrent run two", Script: "sleep 30"},
+	}
+	for _, dispatch := range dispatches {
+		payload, err := json.Marshal(dispatch)
+		if err != nil { t.Fatal(err) }
+		if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+			t.Fatalf("dispatch %q: %v", dispatch.RunID, err)
+		}
+		for _, want := range []string{"execution:accepted", "execution:started"} {
+			message := nextManagerLifecycleMessage(t, messages)
+			if message.Type != want {
+				t.Fatalf("dispatch %q response = %q, want %q", dispatch.RunID, message.Type, want)
+			}
+		}
+	}
+	if got := manager.ActiveCount(); got != 2 {
+		t.Fatalf("active execution count = %d, want 2", got)
+	}
+
+	third := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-concurrent-rejected", TaskID: "task-3",
+		TaskName: "Over capacity", Script: "true",
+	}
+	payload, err := json.Marshal(third)
+	if err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatalf("dispatch over capacity: %v", err)
+	}
+	rejected := nextManagerLifecycleMessage(t, messages)
+	if rejected.Type != "execution:rejected" {
+		t.Fatalf("third dispatch response = %q, want rejected", rejected.Type)
+	}
+	var response workerprotocol.WorkerExecutionRejected
+	if err := json.Unmarshal(rejected.Data, &response); err != nil { t.Fatal(err) }
+	if response.Code != "worker_busy" {
+		t.Fatalf("rejection code = %q, want worker_busy", response.Code)
+	}
+	if _, err := store.GetRun(context.Background(), third.RunID); err != ErrRunNotFound {
+		t.Fatalf("over-capacity run was persisted: %v", err)
+	}
+	if got := manager.ActiveCount(); got != 2 {
+		t.Fatalf("active execution count after rejection = %d, want 2", got)
+	}
+
+	for _, dispatch := range dispatches {
+		if !manager.Cancel(dispatch.RunID) {
+			t.Fatalf("execution %q was not cancellable", dispatch.RunID)
+		}
+	}
+	completed := make(map[string]bool, len(dispatches))
+	for len(completed) < len(dispatches) {
+		message := nextManagerLifecycleMessage(t, messages)
+		if message.Type != "execution:completed" {
+			t.Fatalf("cancellation response = %q, want completed", message.Type)
+		}
+		var result workerprotocol.WorkerExecutionCompleted
+		if err := json.Unmarshal(message.Data, &result); err != nil { t.Fatal(err) }
+		if result.Status != workerprotocol.StatusCancelled {
+			t.Fatalf("execution %q status = %q, want cancelled", result.RunID, result.Status)
+		}
+		completed[result.RunID] = true
+	}
+	for _, dispatch := range dispatches {
+		record, err := store.GetRun(context.Background(), dispatch.RunID)
+		if err != nil { t.Fatal(err) }
+		if record.Status != RunStatusCancelled {
+			t.Fatalf("execution %q stored status = %q, want cancelled", dispatch.RunID, record.Status)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for manager.ActiveCount() != 0 {
+		if time.Now().After(deadline) { t.Fatal("active executions were not cleaned up") }
+		time.Sleep(10 * time.Millisecond)
+	}
+}
