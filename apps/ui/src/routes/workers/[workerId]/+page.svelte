@@ -310,6 +310,13 @@
         }
     }
 
+    function formatStatus(status: string): string {
+        return status
+            .split("_")
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join(" ");
+    }
+
     function formatDate(value: string | undefined): string {
         if (!value) return "Never";
         const date = new Date(value);
@@ -643,7 +650,7 @@
                                     <span
                                         class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface"
                                     >
-                                        {run.status}
+                                        {formatStatus(run.status)}
                                     </span>
                                 </div>
 
