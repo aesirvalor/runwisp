@@ -114,6 +114,11 @@ type WorkerRepository interface {
 	ListWorkerExecutionsFiltered(ctx context.Context, workerID string, limit, offset int, from, to *time.Time) ([]WorkerExecution, error)
 	ListWorkerExecutionOutput(ctx context.Context, workerID, runID string, afterSequence int64, limit int) ([]WorkerExecutionOutputChunk, error)
 	ReconcileWorkerExecutions(ctx context.Context, workerID string, active []WorkerExecutionRecord, bootChanged bool, now time.Time) (int64, error)
+	EnqueueWorkerExecution(ctx context.Context, queued QueuedWorkerExecution) error
+	ListQueuedWorkerExecutions(ctx context.Context, workerID string) ([]QueuedWorkerExecution, error)
+	CancelQueuedWorkerExecution(ctx context.Context, workerID, runID string) error
+	ExpireQueuedWorkerExecutions(ctx context.Context, workerID string, now time.Time) ([]QueuedWorkerExecution, error)
+	ClaimQueuedWorkerExecution(ctx context.Context, workerID string, now time.Time) (*QueuedWorkerExecution, error)
 	CreateWorkerExecutionDefinition(ctx context.Context, definition WorkerExecutionDefinition, now time.Time) error
 	GetWorkerExecutionDefinition(ctx context.Context, executionID string) (*WorkerExecutionDefinition, error)
 	ListWorkerExecutionDefinitions(ctx context.Context) ([]WorkerExecutionDefinition, error)
