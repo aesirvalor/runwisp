@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -37,6 +38,51 @@ type workerSessionConn struct {
 	sessionID    string
 	credentialID string
 	conn         *websocket.Conn
+
+	capacityMu sync.Mutex
+	activeCount int
+	capacity int
+	activeRuns map[string]struct{}
+}
+
+func (session *workerSessionConn) setExecutionInventory(active []workerprotocol.WorkerExecutionRef, capacity int) {
+	session.capacityMu.Lock()
+	defer session.capacityMu.Unlock()
+	session.capacity = capacity
+	session.activeCount = len(active)
+	session.activeRuns = make(map[string]struct{}, len(active))
+	for _, run := range active {
+		session.activeRuns[run.ExecutionID] = struct{}{}
+	}
+}
+
+func (session *workerSessionConn) tryAcquireExecution(runID string) bool {
+	session.capacityMu.Lock()
+	defer session.capacityMu.Unlock()
+	if session.capacity < 1 || session.activeCount >= session.capacity {
+		return false
+	}
+	if session.activeRuns == nil {
+		session.activeRuns = make(map[string]struct{})
+	}
+	if _, exists := session.activeRuns[runID]; exists {
+		return true
+	}
+	session.activeRuns[runID] = struct{}{}
+	session.activeCount++
+	return true
+}
+
+func (session *workerSessionConn) releaseExecution(runID string) {
+	session.capacityMu.Lock()
+	defer session.capacityMu.Unlock()
+	if _, exists := session.activeRuns[runID]; !exists {
+		return
+	}
+	delete(session.activeRuns, runID)
+	if session.activeCount > 0 {
+		session.activeCount--
+	}
 }
 
 type workerReadResult struct {
