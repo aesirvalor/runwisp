@@ -175,7 +175,7 @@ func TestWorkerScheduledDispatchFailsImmediatelyAtCapacity(t *testing.T) {
 		if listErr != nil || len(runs) == 0 {
 			return false
 		}
-		return runs[0].Status == "failed"
+		return runs[0].TaskID == definition.ID && runs[0].Status == "failed"
 	}, 3*time.Second, 10*time.Millisecond)
 
 	runs, err := workerDB.ListWorkerExecutions(ctx, "worker-1", 10, 0)
