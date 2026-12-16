@@ -175,6 +175,42 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 	if record.Status != RunStatusCancelled { t.Fatalf("status = %q, want cancelled", record.Status) }
 }
 
+
+func TestManagerRejectsInvalidDispatchOrigin(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "invalid-origin-run", TaskID: "task-invalid-origin",
+		TaskName: "Invalid origin", Script: "true",
+		Origin: workerprotocol.DispatchOrigin("unexpected"),
+	}
+	payload, err := json.Marshal(dispatch)
+	if err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatalf("dispatch with invalid origin: %v", err)
+	}
+	message := nextManagerLifecycleMessage(t, messages)
+	if message.Type != "execution:rejected" {
+		t.Fatalf("response = %q, want execution:rejected", message.Type)
+	}
+	var rejected workerprotocol.WorkerExecutionRejected
+	if err := json.Unmarshal(message.Data, &rejected); err != nil { t.Fatal(err) }
+	if rejected.Code != "invalid_dispatch_origin" {
+		t.Fatalf("rejection code = %q, want invalid_dispatch_origin", rejected.Code)
+	}
+	if _, err := store.GetRun(context.Background(), dispatch.RunID); err != ErrRunNotFound {
+		t.Fatalf("invalid-origin run was persisted: %v", err)
+	}
+}
+
 func TestManagerAllowsManualDispatchBeyondScheduledCapacity(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
 	if err != nil { t.Fatal(err) }

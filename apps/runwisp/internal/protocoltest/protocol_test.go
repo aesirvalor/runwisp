@@ -121,6 +121,7 @@ func TestWorkerExecutionProtocolRoundTrips(t *testing.T) {
 		Script: "pg_dump app > backup.sql",
 		WorkingDirectory: workingDirectory,
 		TimeoutMs: timeout,
+		Origin: workerprotocol.DispatchOriginManual,
 	}
 	roundTripJSON(t, dispatch)
 
