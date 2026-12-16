@@ -114,7 +114,7 @@ type ControllerGoodbye struct {
 	RetryAfterMs int    `json:"retryAfterMs,omitzero"`
 }
 
-// DispatchOrigin distinguishes scheduled work from an explicit manual run.
+// Scheduled runs obey the Worker's concurrency limit; manual runs bypass that limit.
 type DispatchOrigin string
 
 const (
@@ -129,13 +129,14 @@ var DispatchOriginValues = []DispatchOrigin{DispatchOriginScheduled, DispatchOri
 // The controller evaluates the task schedule and never sends a
 // schedule to the worker. script is a Bash-compatible script.
 type WorkerExecutionDispatch struct {
-	RunID            string         `json:"runId"`
+	RunID string `json:"runId"`
+	// Omitted by older Controllers and interpreted as scheduled.
 	Origin           DispatchOrigin `json:"origin,omitzero"`
 	TaskID           string         `json:"taskId"`
-	TaskName         string `json:"taskName"`
-	Script           string `json:"script"`
-	WorkingDirectory string `json:"workingDirectory,omitzero"`
-	TimeoutMs        int    `json:"timeoutMs,omitzero"`
+	TaskName         string         `json:"taskName"`
+	Script           string         `json:"script"`
+	WorkingDirectory string         `json:"workingDirectory,omitzero"`
+	TimeoutMs        int            `json:"timeoutMs,omitzero"`
 	// Requested execution-supervisor heartbeat cadence. The controller monitors missed heartbeats using its configured execution timeout.
 	HeartbeatIntervalMs int `json:"heartbeatIntervalMs,omitzero"`
 }
