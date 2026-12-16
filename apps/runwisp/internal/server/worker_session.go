@@ -434,6 +434,9 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					return
 				}
 				srv.publishWorkerExecutionUpdate(workerID, rejected.RunID, "rejected", rejected.Message)
+				if session := srv.workerSession(workerID); session != nil && session.sessionID == sessionID {
+					session.releaseExecution(rejected.RunID)
+				}
 			case "execution:started":
 				var started workerprotocol.WorkerExecutionStarted
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &started) != nil ||
@@ -518,6 +521,9 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 				if err == nil {
 					srv.publishWorkerExecutionUpdate(workerID, completed.RunID, stored.Status, stored.Error)
 				}
+				if session := srv.workerSession(workerID); session != nil && session.sessionID == sessionID {
+					session.releaseExecution(completed.RunID)
+				}
 				// The Worker may discard its durable completion only after this ACK.
 				if err := writeWorkerEnvelope(conn, "execution:completed:ack", workerprotocol.WorkerExecutionCompletedAck{
 					RunID: completed.RunID, TaskID: completed.TaskID,
@@ -548,11 +554,14 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					}
 					return
 				}
-				if _, err := srv.workerDB.ReconcileWorkerExecutions(
+ 				if _, err := srv.workerDB.ReconcileWorkerExecutions(
 					parent, workerID, active, bootChanged, time.Now().UTC(),
 				); err != nil {
 					reason = "execution_reconciliation_failed"
 					return
+				}
+				if session := srv.workerSession(workerID); session != nil && session.sessionID == sessionID {
+					session.setExecutionInventory(ready.ActiveExecutions, ready.Capacity)
 				}
 				reconciled = true
 			case "worker:goodbye":
