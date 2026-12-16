@@ -64,7 +64,6 @@
     let executionActionId = $state<string | null>(null);
     let executionError = $state<string | null>(null);
 
-
     $effect(() => {
         if (workerId) {
             newCredential = null;
@@ -107,11 +106,19 @@
         if (runDateFilter === "custom") {
             const bounds: { from?: string; to?: string } = {};
             if (customFrom) {
-                const [year, month, day] = customFrom.split("-").map(Number) as [number, number, number];
+                const [year, month, day] = customFrom.split("-").map(Number) as [
+                    number,
+                    number,
+                    number,
+                ];
                 bounds.from = new SvelteDate(year, month - 1, day).toISOString();
             }
             if (customTo) {
-                const [year, month, day] = customTo.split("-").map(Number) as [number, number, number];
+                const [year, month, day] = customTo.split("-").map(Number) as [
+                    number,
+                    number,
+                    number,
+                ];
                 const end = new SvelteDate(year, month - 1, day + 1);
                 bounds.to = end.toISOString();
             }
@@ -145,7 +152,12 @@
         loadingOlderRuns = true;
         runsError = null;
         try {
-            const response = await workersApi.getRuns(workerId, 50, nextRunsOffset, getRunDateBounds());
+            const response = await workersApi.getRuns(
+                workerId,
+                50,
+                nextRunsOffset,
+                getRunDateBounds(),
+            );
             runHistory = [...runHistory, ...(response.items ?? [])];
             nextRunsOffset = response.nextOffset ?? null;
         } catch (error) {
@@ -263,7 +275,11 @@
 
     async function deleteExecution(executionId: string, name: string) {
         if (!workerId || executionActionId) return;
-        if (!window.confirm(`Delete scheduled execution "${name}"? Existing run history will be retained.`)) {
+        if (
+            !window.confirm(
+                `Delete scheduled execution "${name}"? Existing run history will be retained.`,
+            )
+        ) {
             return;
         }
         executionActionId = executionId;
@@ -328,7 +344,6 @@
             {@const worker = workerData.data.worker}
             {@const executions = workerData.data.executions}
             {@const credentials = workerData.data.credentials}
-
 
             <PageHeader title={worker.name}>
                 {#snippet subtitle()}
@@ -554,7 +569,9 @@
                     </span>
                 </div>
 
-                <div class="flex flex-wrap items-end gap-3 rounded-[3px] border border-outline bg-surface-raised p-3">
+                <div
+                    class="flex flex-wrap items-end gap-3 rounded-[3px] border border-outline bg-surface-raised p-3"
+                >
                     <label class="flex flex-col gap-1 text-xs text-on-surface-muted">
                         Date range
                         <select
@@ -746,7 +763,9 @@
                                 />
                             </label>
                             <label class="space-y-1 text-sm text-on-surface">
-                                <span class="block text-xs text-on-surface-muted">Cron schedule</span>
+                                <span class="block text-xs text-on-surface-muted">
+                                    Cron schedule
+                                </span>
                                 <input
                                     required
                                     maxlength="255"
@@ -757,15 +776,16 @@
                             </label>
                         </div>
                         <label class="block space-y-1 text-sm text-on-surface">
-                            <span class="block text-xs text-on-surface-muted">Command (Bash-compatible)</span>
+                            <span class="block text-xs text-on-surface-muted">
+                                Command (Bash-compatible)
+                            </span>
                             <textarea
                                 required
                                 maxlength="65536"
                                 rows="6"
                                 bind:value={executionForm.command}
                                 class="w-full resize-y rounded-[3px] border border-outline bg-surface px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
-                                placeholder={commandPlaceholder}
-                            ></textarea>
+                                placeholder={commandPlaceholder}></textarea>
                         </label>
                         <label class="flex items-center gap-2 text-sm text-on-surface">
                             <input type="checkbox" bind:checked={executionForm.enabled} />
@@ -785,7 +805,11 @@
                                 disabled={executionBusy}
                                 class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                                {executionBusy ? "Saving…" : editingExecutionId ? "Save changes" : "Create execution"}
+                                {executionBusy
+                                    ? "Saving…"
+                                    : editingExecutionId
+                                      ? "Save changes"
+                                      : "Create execution"}
                             </button>
                         </div>
                     </form>
@@ -842,7 +866,9 @@
                                 <pre
                                     class="mt-2 overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-on-surface">{execution.command}</pre>
                             </div>
-                            <div class="mt-3 flex flex-wrap justify-end gap-2 border-t border-outline pt-3">
+                            <div
+                                class="mt-3 flex flex-wrap justify-end gap-2 border-t border-outline pt-3"
+                            >
                                 <button
                                     type="button"
                                     onclick={() => openEditExecutionForm(execution)}
@@ -855,16 +881,22 @@
                                 <button
                                     type="button"
                                     onclick={() => void runExecutionNow(execution.id)}
-                                    disabled={worker.status !== "online" || executionActionId !== null}
-                                    title={worker.status !== "online" ? "Worker is offline" : "Run this execution now"}
+                                    disabled={worker.status !== "online" ||
+                                        executionActionId !== null}
+                                    title={worker.status !== "online"
+                                        ? "Worker is offline"
+                                        : "Run this execution now"}
                                     class="inline-flex items-center gap-2 rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <Play size={15} />
-                                    {executionActionId === execution.id ? "Dispatching…" : "Run now"}
+                                    {executionActionId === execution.id
+                                        ? "Dispatching…"
+                                        : "Run now"}
                                 </button>
                                 <button
                                     type="button"
-                                    onclick={() => void deleteExecution(execution.id, execution.name)}
+                                    onclick={() =>
+                                        void deleteExecution(execution.id, execution.name)}
                                     disabled={executionActionId !== null || executionFormOpen}
                                     class="inline-flex items-center gap-2 rounded-[3px] border border-danger/40 px-3 py-2 text-sm text-danger hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50"
                                 >

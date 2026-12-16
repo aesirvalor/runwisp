@@ -308,7 +308,6 @@ func TestListWorkerExecutionsReturnsNewestFirstWithPagination(t *testing.T) {
 	}())
 }
 
-
 func TestListWorkerExecutionsFiltersByDispatchedAtRange(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)

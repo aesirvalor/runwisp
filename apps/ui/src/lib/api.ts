@@ -308,7 +308,12 @@ export const workersApi = {
         return unwrap(data);
     },
 
-    getRuns: async (workerId: string, limit = 50, offset = 0, filters: Pick<WorkerRunsQuery, "from" | "to"> = {}) => {
+    getRuns: async (
+        workerId: string,
+        limit = 50,
+        offset = 0,
+        filters: Pick<WorkerRunsQuery, "from" | "to"> = {},
+    ) => {
         const { data } = await apiClient.GET("/api/workers/{workerId}/runs", {
             params: { path: { workerId }, query: { limit, offset, ...filters } },
         });
