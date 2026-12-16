@@ -91,13 +91,14 @@ type workerReadResult struct {
 	err         error
 }
 
-func (srv *Server) setWorkerSession(workerID, sessionID, credentialID string, conn *websocket.Conn) {
+func (srv *Server) setWorkerSession(workerID, sessionID, credentialID string, conn *websocket.Conn, capacity int) {
 	srv.workerSessionsMu.Lock()
 	if srv.workerSessions == nil {
 		srv.workerSessions = make(map[string]*workerSessionConn)
 	}
 	srv.workerSessions[workerID] = &workerSessionConn{
 		sessionID: sessionID, credentialID: credentialID, conn: conn,
+		capacity: capacity, activeRuns: make(map[string]struct{}),
 	}
 	srv.workerSessionsMu.Unlock()
 }
@@ -266,7 +267,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		_ = srv.workerDB.DisconnectWorker(context.Background(), credential.WorkerID, sessionID, "welcome_write_failed", time.Now().UTC())
 		return
 	}
-	srv.setWorkerSession(credential.WorkerID, sessionID, credential.ID, conn)
+	srv.setWorkerSession(credential.WorkerID, sessionID, credential.ID, conn, hello.Concurrency)
 	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID, bootChanged)
 }
 
