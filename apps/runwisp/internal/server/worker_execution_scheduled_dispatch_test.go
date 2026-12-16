@@ -5,8 +5,7 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
+		"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,27 +24,16 @@ func TestWorkerScheduledDispatchEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 
-	workerDB := newWorkerTestDB(t)
-	token := "rwk_scheduled_dispatch_end_to_end"
-	now := time.Now().UTC()
-	require.NoError(t, workerDB.CreateWorker(
-		ctx, "worker-scheduled", "credential-scheduled", "scheduled-host",
-		sha256.Sum256([]byte(token)), now,
-	))
-
-	// Use the production shared cron scheduler. The short fixed interval makes
-	// the scheduled callback deterministic without waiting for a wall-clock
-	// cron boundary.
-	scheduler := newWorkerExecutionDefinitionTestScheduler(t)
-	srv, _, _, _ := setupServerWithOpts(t, func(opts *Options) {
-		opts.WorkerDB = workerDB
-		opts.Scheduler = scheduler
-	})
+	// Reuse the production shared scheduler and registered test Worker. The
+	// short fixed interval avoids waiting for a wall-clock cron boundary.
+	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
+	workerDB := srv.workerDB
+	token := "token"
 	httpServer := httptest.NewServer(srv.router)
 	defer httpServer.Close()
 
 	create := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
-		"/api/workers/worker-scheduled/executions",
+		"/api/workers/worker-1/executions",
 		`{"name":"Scheduled backup","cron":"@every 1s","command":"echo scheduled-backup","enabled":true}`)
 	require.Equal(t, http.StatusCreated, create.Code, create.Body.String())
 	var definition WorkerExecutionDefinitionResponse
@@ -78,8 +66,8 @@ func TestWorkerScheduledDispatchEndToEnd(t *testing.T) {
 	}
 
 	send("worker:hello", workerprotocol.WorkerHello{
-		WorkerID: "worker-scheduled", BootID: "boot-scheduled", Version: "1.0.0",
-		Os: "linux", Arch: "amd64", Host: "scheduled-host",
+		WorkerID: "worker-scheduled", BootID: "boot-e2e", Version: "1.0.0",
+		Os: "linux", Arch: "amd64", Host: "build-host",
 		Concurrency: 2, Capabilities: []string{"shell"},
 	})
 	welcome := readEnvelope()
