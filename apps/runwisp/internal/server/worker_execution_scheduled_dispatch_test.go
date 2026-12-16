@@ -146,7 +146,7 @@ func TestWorkerScheduledDispatchFailsImmediatelyAtCapacity(t *testing.T) {
 		ActiveCount: 1,
 		Capacity: 1,
 		ActiveExecutions: []workerprotocol.WorkerExecutionRef{
-			{RunID: "already-running", ExecutionID: "existing-execution"},
+			{ExecutionID: "already-running", Status: "running"},
 		},
 	})
 
@@ -171,14 +171,14 @@ func TestWorkerScheduledDispatchFailsImmediatelyAtCapacity(t *testing.T) {
 
 	// The scheduled occurrence must fail without sending a dispatch.
 	require.Eventually(t, func() bool {
-		runs, listErr := workerDB.ListWorkerExecutions(ctx, "worker-1", definition.ID, 10)
+		runs, listErr := workerDB.ListWorkerExecutions(ctx, "worker-1", 10, 0)
 		if listErr != nil || len(runs) == 0 {
 			return false
 		}
 		return runs[0].Status == "failed"
 	}, 3*time.Second, 10*time.Millisecond)
 
-	runs, err := workerDB.ListWorkerExecutions(ctx, "worker-1", definition.ID, 10)
+	runs, err := workerDB.ListWorkerExecutions(ctx, "worker-1", 10, 0)
 	require.NoError(t, err)
 	require.NotEmpty(t, runs)
 	require.Equal(t, "failed", runs[0].Status)
