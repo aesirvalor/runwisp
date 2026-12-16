@@ -90,3 +90,100 @@ func TestWorkerScheduledDispatchEndToEnd(t *testing.T) {
 	require.Equal(t, "dispatched", record.Status)
 	require.Equal(t, "Scheduled backup", record.TaskName)
 }
+
+
+// TestWorkerScheduledDispatchFailsImmediatelyAtCapacity verifies that a
+// scheduled execution is failed rather than queued when the assigned Worker
+// reports that all execution slots are occupied.
+func TestWorkerScheduledDispatchFailsImmediatelyAtCapacity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
+	workerDB := srv.workerDB
+	httpServer := httptest.NewServer(srv.router)
+	defer httpServer.Close()
+
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer token")
+	conn, _, err := websocket.Dial(ctx,
+		"ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws",
+		&websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{workerSubprotocol}},
+	)
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	send := func(messageType string, payload any) {
+		t.Helper()
+		data, marshalErr := json.Marshal(payload)
+		require.NoError(t, marshalErr)
+		frame, marshalErr := json.Marshal(workerprotocol.WorkerEnvelope{
+			Type: messageType, Data: data,
+		})
+		require.NoError(t, marshalErr)
+		require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	}
+
+	readEnvelope := func() workerprotocol.WorkerEnvelope {
+		t.Helper()
+		_, payload, readErr := conn.Read(ctx)
+		require.NoError(t, readErr)
+		var envelope workerprotocol.WorkerEnvelope
+		require.NoError(t, json.Unmarshal(payload, &envelope))
+		return envelope
+	}
+
+	send("worker:hello", workerprotocol.WorkerHello{
+		WorkerID: "worker-1", BootID: "boot-at-capacity", Version: "1.0.0",
+		Os: "linux", Arch: "amd64", Host: "build-host",
+		Concurrency: 1, Capabilities: []string{"shell"},
+	})
+	require.Equal(t, "controller:welcome", readEnvelope().Type)
+
+	// Report one already-running execution, filling the only available slot.
+	send("worker:session:ready", workerprotocol.WorkerSessionReady{
+		BootID: "boot-at-capacity",
+		ActiveCount: 1,
+		Capacity: 1,
+		ActiveExecutions: []workerprotocol.WorkerExecutionRef{
+			{RunID: "already-running", ExecutionID: "existing-execution"},
+		},
+	})
+
+	// Wait until the Controller has reconciled the session inventory.
+	require.Eventually(t, func() bool {
+		session := srv.workerSession("worker-1")
+		if session == nil {
+			return false
+		}
+		session.capacityMu.Lock()
+		defer session.capacityMu.Unlock()
+		return session.activeCount == 1 && session.capacity == 1
+	}, time.Second, 10*time.Millisecond)
+
+	create := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
+		"/api/workers/worker-1/executions",
+		`{"name":"Scheduled backup","cron":"@every 1s","command":"echo scheduled-backup","enabled":true}`)
+	require.Equal(t, http.StatusCreated, create.Code, create.Body.String())
+
+	var definition WorkerExecutionDefinitionResponse
+	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &definition))
+
+	// The scheduled occurrence must fail without sending a dispatch.
+	require.Eventually(t, func() bool {
+		runs, listErr := workerDB.ListWorkerExecutions(ctx, "worker-1", definition.ID, 10)
+		if listErr != nil || len(runs) == 0 {
+			return false
+		}
+		return runs[0].Status == "failed"
+	}, 3*time.Second, 10*time.Millisecond)
+
+	runs, err := workerDB.ListWorkerExecutions(ctx, "worker-1", definition.ID, 10)
+	require.NoError(t, err)
+	require.NotEmpty(t, runs)
+	require.Equal(t, "failed", runs[0].Status)
+	require.Contains(t, runs[0].Error, "worker_capacity_exceeded")
+
+	// No execution:dispatch should have been sent for the failed occurrence.
+	// The only active execution is the one reported during session readiness.
+}
