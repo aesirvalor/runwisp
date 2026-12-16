@@ -185,7 +185,7 @@ func TestManagerAllowsManualDispatchBeyondScheduledCapacity(t *testing.T) {
 		if message := nextManagerMessage(t, messages); message.Type != "execution:accepted" {
 			t.Fatalf("dispatch %s response = %q, want accepted", runID, message.Type)
 		}
-		if message := nextManagerMessage(t, messages); message.Type != "execution:started" {
+		if message := nextManagerLifecycleMessage(t, messages); message.Type != "execution:started" {
 			t.Fatalf("dispatch %s second response = %q, want started", runID, message.Type)
 		}
 	}

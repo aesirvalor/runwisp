@@ -331,12 +331,14 @@ func (srv *Server) humaRunWorkerExecutionNow(ctx context.Context, input *WorkerE
 		return nil, huma.Error500InternalServerError("Failed to create unique execution run", errors.New("run id already exists"))
 	}
 
+	session.trackExecution(runID)
 	dispatch := workerprotocol.WorkerExecutionDispatch{
 		RunID: runID, Origin: workerprotocol.DispatchOriginManual,
 		TaskID: definition.ID, TaskName: definition.Name,
 		Script: definition.Command,
 	}
 	if err := writeWorkerEnvelope(session.conn, "execution:dispatch", dispatch); err != nil {
+		session.releaseExecution(runID)
 		message := "dispatch_failed: controller could not deliver the manual execution: " + err.Error()
 		srv.failScheduledWorkerExecution(*definition, runID, message, time.Now().UTC())
 		return nil, huma.Error500InternalServerError("Failed to dispatch execution to assigned worker", err)

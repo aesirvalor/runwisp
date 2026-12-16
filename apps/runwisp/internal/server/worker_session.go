@@ -56,21 +56,19 @@ func (session *workerSessionConn) setExecutionInventory(active []workerprotocol.
 	}
 }
 
-func (session *workerSessionConn) tryAcquireExecution(runID string) bool {
+// trackExecution updates the Controller's view of this Worker's active runs.
+// It deliberately does not enforce capacity; only the Worker admits work.
+func (session *workerSessionConn) trackExecution(runID string) {
 	session.capacityMu.Lock()
 	defer session.capacityMu.Unlock()
-	if session.capacity < 1 || session.activeCount >= session.capacity {
-		return false
-	}
 	if session.activeRuns == nil {
 		session.activeRuns = make(map[string]struct{})
 	}
 	if _, exists := session.activeRuns[runID]; exists {
-		return true
+		return
 	}
 	session.activeRuns[runID] = struct{}{}
 	session.activeCount++
-	return true
 }
 
 func (session *workerSessionConn) releaseExecution(runID string) {
