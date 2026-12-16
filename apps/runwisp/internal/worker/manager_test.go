@@ -60,6 +60,19 @@ func nextManagerLifecycleMessage(t *testing.T, messages <-chan workerprotocol.Wo
 	}
 }
 
+func nextManagerMessageType(t *testing.T, messages <-chan workerprotocol.WorkerEnvelope, want string) workerprotocol.WorkerEnvelope {
+	t.Helper()
+	for {
+		message := nextManagerMessage(t, messages)
+		if message.Type == want {
+			return message
+		}
+		if message.Type != "execution:heartbeat" {
+			t.Fatalf("unexpected worker message %q while waiting for %q", message.Type, want)
+		}
+	}
+}
+
 func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
 	if err != nil { t.Fatal(err) }
@@ -182,10 +195,10 @@ func TestManagerAllowsManualDispatchBeyondScheduledCapacity(t *testing.T) {
 		if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
 			t.Fatalf("manual dispatch %s: %v", runID, err)
 		}
-		if message := nextManagerMessage(t, messages); message.Type != "execution:accepted" {
+		if message := nextManagerMessageType(t, messages, "execution:accepted"); message.Type != "execution:accepted" {
 			t.Fatalf("dispatch %s response = %q, want accepted", runID, message.Type)
 		}
-		if message := nextManagerLifecycleMessage(t, messages); message.Type != "execution:started" {
+		if message := nextManagerMessageType(t, messages, "execution:started"); message.Type != "execution:started" {
 			t.Fatalf("dispatch %s second response = %q, want started", runID, message.Type)
 		}
 	}
