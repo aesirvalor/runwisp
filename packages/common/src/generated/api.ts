@@ -5018,6 +5018,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                from?: string;
+                to?: string;
             };
             header?: never;
             path: {
