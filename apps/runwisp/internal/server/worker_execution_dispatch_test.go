@@ -162,3 +162,114 @@ func TestWorkerManualDispatchEndToEnd(t *testing.T) {
 	require.Equal(t, "succeeded", finalRun.Status)
 	require.Equal(t, command.RunID, finalRun.RunID)
 }
+
+
+// TestControllerPersistsWorkerBusyRejection verifies that a Worker capacity
+// refusal becomes a durable terminal run state in the Controller. The
+// Controller must not queue or retry the rejected run.
+func TestControllerPersistsWorkerBusyRejection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	workerDB := newWorkerTestDB(t)
+	token := "rwk_worker_busy_rejection"
+	require.NoError(t, workerDB.CreateWorker(
+		ctx, "worker-busy", "credential-busy", "busy-host",
+		sha256.Sum256([]byte(token)), time.Now().UTC(),
+	))
+
+	srv, _, _, _ := setupServerWithOpts(t, func(opts *Options) {
+		opts.WorkerDB = workerDB
+	})
+	httpServer := httptest.NewServer(srv.router)
+	defer httpServer.Close()
+
+	create := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
+		"/api/workers/worker-busy/executions",
+		`{"name":"Busy test","cron":"0 2 * * *","command":"echo busy","enabled":false}`)
+	require.Equal(t, http.StatusCreated, create.Code, create.Body.String())
+	var definition WorkerExecutionDefinitionResponse
+	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &definition))
+
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer "+token)
+	conn, _, err := websocket.Dial(ctx,
+		"ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws",
+		&websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{workerSubprotocol}},
+	)
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	send := func(messageType string, payload any) {
+		t.Helper()
+		data, marshalErr := json.Marshal(payload)
+		require.NoError(t, marshalErr)
+		frame, marshalErr := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: data})
+		require.NoError(t, marshalErr)
+		require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	}
+	readEnvelope := func() workerprotocol.WorkerEnvelope {
+		t.Helper()
+		_, payload, readErr := conn.Read(ctx)
+		require.NoError(t, readErr)
+		var envelope workerprotocol.WorkerEnvelope
+		require.NoError(t, json.Unmarshal(payload, &envelope))
+		return envelope
+	}
+
+	send("worker:hello", workerprotocol.WorkerHello{
+		WorkerID: "worker-busy", BootID: "boot-busy", Version: "1.0.0",
+		Os: "linux", Arch: "amd64", Host: "busy-host",
+		Concurrency: 1, Capabilities: []string{"shell"},
+	})
+	require.Equal(t, "controller:welcome", readEnvelope().Type)
+
+	runIDs := make([]string, 0, 2)
+	for i := 0; i < 2; i++ {
+		response := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
+			"/api/workers/worker-busy/executions/"+definition.ID+"/run", "")
+		require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+		var run struct {
+			RunID  string `json:"runId"`
+			Status string `json:"status"`
+		}
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &run))
+		require.NotEmpty(t, run.RunID)
+		require.Equal(t, "dispatched", run.Status)
+		runIDs = append(runIDs, run.RunID)
+
+		dispatch := readEnvelope()
+		require.Equal(t, "execution:dispatch", dispatch.Type)
+		var command workerprotocol.WorkerExecutionDispatch
+		require.NoError(t, json.Unmarshal(dispatch.Data, &command))
+		require.Equal(t, run.RunID, command.RunID)
+	}
+
+	require.NotEqual(t, runIDs[0], runIDs[1])
+
+	// The first dispatch remains outstanding. The Worker reports that the
+	// second cannot be accepted because its configured capacity is full.
+	send("execution:rejected", workerprotocol.WorkerExecutionRejected{
+		RunID: runIDs[1], TaskID: definition.ID,
+		Code: "worker_busy", Message: "worker execution capacity is full",
+	})
+
+	var rejected *storage.WorkerExecution
+	require.Eventually(t, func() bool {
+		record, getErr := workerDB.GetWorkerExecution(ctx, "worker-busy", runIDs[1])
+		if getErr != nil || record.Status != "rejected" {
+			return false
+		}
+		rejected = record
+		return true
+	}, time.Second, 10*time.Millisecond)
+
+	require.Equal(t, "worker_busy", rejected.RejectionCode)
+	require.Equal(t, "worker execution capacity is full", rejected.Error)
+	require.NotNil(t, rejected.FinishedAt)
+
+	first, err := workerDB.GetWorkerExecution(ctx, "worker-busy", runIDs[0])
+	require.NoError(t, err)
+	require.Equal(t, "dispatched", first.Status)
+	require.Nil(t, first.FinishedAt)
+}
