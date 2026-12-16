@@ -5,7 +5,7 @@ package server
 
 import (
 	"context"
-		"encoding/json"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,19 +28,11 @@ func TestWorkerScheduledDispatchEndToEnd(t *testing.T) {
 	// short fixed interval avoids waiting for a wall-clock cron boundary.
 	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
 	workerDB := srv.workerDB
-	token := "token"
 	httpServer := httptest.NewServer(srv.router)
 	defer httpServer.Close()
 
-	create := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
-		"/api/workers/worker-1/executions",
-		`{"name":"Scheduled backup","cron":"@every 1s","command":"echo scheduled-backup","enabled":true}`)
-	require.Equal(t, http.StatusCreated, create.Code, create.Body.String())
-	var definition WorkerExecutionDefinitionResponse
-	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &definition))
-
 	headers := make(http.Header)
-	headers.Set("Authorization", "Bearer "+token)
+	headers.Set("Authorization", "Bearer token")
 	conn, _, err := websocket.Dial(ctx,
 		"ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws",
 		&websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{workerSubprotocol}},
@@ -66,12 +58,21 @@ func TestWorkerScheduledDispatchEndToEnd(t *testing.T) {
 	}
 
 	send("worker:hello", workerprotocol.WorkerHello{
-		WorkerID: "worker-scheduled", BootID: "boot-e2e", Version: "1.0.0",
+		WorkerID: "worker-1", BootID: "boot-scheduled", Version: "1.0.0",
 		Os: "linux", Arch: "amd64", Host: "build-host",
 		Concurrency: 2, Capabilities: []string{"shell"},
 	})
 	welcome := readEnvelope()
 	require.Equal(t, "controller:welcome", welcome.Type)
+
+	// Register only after the Worker is online so the first schedule tick
+	// cannot be mistaken for an offline-Worker failure.
+	create := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
+		"/api/workers/worker-1/executions",
+		`{"name":"Scheduled backup","cron":"@every 1s","command":"echo scheduled-backup","enabled":true}`)
+	require.Equal(t, http.StatusCreated, create.Code, create.Body.String())
+	var definition WorkerExecutionDefinitionResponse
+	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &definition))
 
 	// The next message must be produced by the cron callback, not by Run Now.
 	dispatch := readEnvelope()
@@ -83,9 +84,9 @@ func TestWorkerScheduledDispatchEndToEnd(t *testing.T) {
 	require.Equal(t, "Scheduled backup", command.TaskName)
 	require.Equal(t, "echo scheduled-backup", command.Script)
 
-	record, err := workerDB.GetWorkerExecution(ctx, "worker-scheduled", command.RunID)
+	record, err := workerDB.GetWorkerExecution(ctx, "worker-1", command.RunID)
 	require.NoError(t, err)
-	require.Equal(t, definition.ID, record.ExecutionID)
+	require.Equal(t, definition.ID, record.TaskID)
 	require.Equal(t, "dispatched", record.Status)
 	require.Equal(t, "Scheduled backup", record.TaskName)
 }
