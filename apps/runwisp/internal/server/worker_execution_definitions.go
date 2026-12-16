@@ -332,7 +332,8 @@ func (srv *Server) humaRunWorkerExecutionNow(ctx context.Context, input *WorkerE
 	}
 
 	dispatch := workerprotocol.WorkerExecutionDispatch{
-		RunID: runID, TaskID: definition.ID, TaskName: definition.Name,
+		RunID: runID, Origin: workerprotocol.DispatchOriginManual,
+		TaskID: definition.ID, TaskName: definition.Name,
 		Script: definition.Command,
 	}
 	if err := writeWorkerEnvelope(session.conn, "execution:dispatch", dispatch); err != nil {

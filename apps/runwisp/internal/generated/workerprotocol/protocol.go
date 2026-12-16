@@ -114,13 +114,24 @@ type ControllerGoodbye struct {
 	RetryAfterMs int    `json:"retryAfterMs,omitzero"`
 }
 
+// DispatchOrigin distinguishes scheduled work from an explicit manual run.
+type DispatchOrigin string
+
+const (
+	DispatchOriginScheduled DispatchOrigin = "scheduled"
+	DispatchOriginManual    DispatchOrigin = "manual"
+)
+
+var DispatchOriginValues = []DispatchOrigin{DispatchOriginScheduled, DispatchOriginManual}
+
 // One concrete run of a configured WorkerTask. runId is unique per
 // execution; taskId is the stable identity of the task definition.
 // The controller evaluates the task schedule and never sends a
 // schedule to the worker. script is a Bash-compatible script.
 type WorkerExecutionDispatch struct {
-	RunID            string `json:"runId"`
-	TaskID           string `json:"taskId"`
+	RunID            string         `json:"runId"`
+	Origin           DispatchOrigin `json:"origin,omitzero"`
+	TaskID           string         `json:"taskId"`
 	TaskName         string `json:"taskName"`
 	Script           string `json:"script"`
 	WorkingDirectory string `json:"workingDirectory,omitzero"`

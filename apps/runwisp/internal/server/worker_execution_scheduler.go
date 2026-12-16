@@ -99,20 +99,15 @@ func (srv *Server) dispatchScheduledWorkerExecution(definition storage.WorkerExe
 		return
 	}
 
-	// Scheduled occurrences are time-sensitive: never wait for a slot.
-	// The session inventory is authoritative for the current worker process.
-	if !session.tryAcquireExecution(runID) {
-		srv.failScheduledWorkerExecution(definition, runID,
-			"worker_capacity_exceeded: assigned worker had no available execution slot when the schedule fired", now)
-		return
-	}
-
+	// The Controller does not make capacity decisions. The assigned Worker
+	// applies its own per-process scheduled concurrency limit and rejects a
+	// scheduled dispatch immediately when it is full.
 	dispatch := workerprotocol.WorkerExecutionDispatch{
-		RunID: runID, TaskID: definition.ID, TaskName: definition.Name,
+		RunID: runID, Origin: workerprotocol.DispatchOriginScheduled,
+		TaskID: definition.ID, TaskName: definition.Name,
 		Script: definition.Command,
 	}
 	if err := writeWorkerEnvelope(session.conn, "execution:dispatch", dispatch); err != nil {
-		session.releaseExecution(runID)
 		srv.failScheduledWorkerExecution(definition, runID,
 			"dispatch_failed: controller could not deliver the execution dispatch: "+err.Error(), time.Now().UTC())
 		return

@@ -92,10 +92,10 @@ func TestWorkerScheduledDispatchEndToEnd(t *testing.T) {
 }
 
 
-// TestWorkerScheduledDispatchFailsImmediatelyAtCapacity verifies that a
-// scheduled execution is failed rather than queued when the assigned Worker
-// reports that all execution slots are occupied.
-func TestWorkerScheduledDispatchFailsImmediatelyAtCapacity(t *testing.T) {
+// TestWorkerScheduledDispatchLeavesCapacityAdmissionToWorker verifies that
+// the Controller dispatches scheduled work even when the Worker reports a
+// full inventory; the Worker itself decides whether to accept or reject it.
+func TestWorkerScheduledDispatchLeavesCapacityAdmissionToWorker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 
@@ -170,23 +170,18 @@ func TestWorkerScheduledDispatchFailsImmediatelyAtCapacity(t *testing.T) {
 	var definition WorkerExecutionDefinitionResponse
 	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &definition))
 
-	// The scheduled occurrence must fail without sending a dispatch.
-	require.Eventually(t, func() bool {
-		runs, listErr := workerDB.ListWorkerExecutions(ctx, "worker-1", 10, 0)
-		if listErr != nil || len(runs) == 0 {
-			return false
-		}
-		return runs[0].TaskID == definition.ID && runs[0].Status == "failed"
-	}, 3*time.Second, 10*time.Millisecond)
+	// The Controller sends the occurrence. The Worker is responsible for
+	// rejecting it with worker_busy if its own active count is at capacity.
+	dispatch := readEnvelope()
+	require.Equal(t, "execution:dispatch", dispatch.Type)
+	var command workerprotocol.WorkerExecutionDispatch
+	require.NoError(t, json.Unmarshal(dispatch.Data, &command))
+	require.Equal(t, workerprotocol.DispatchOriginScheduled, command.Origin)
 
-	runs, err := workerDB.ListWorkerExecutions(ctx, "worker-1", 10, 0)
+	record, err := workerDB.GetWorkerExecution(ctx, "worker-1", command.RunID)
 	require.NoError(t, err)
-	require.NotEmpty(t, runs)
-	require.Equal(t, "failed", runs[0].Status)
-	require.Contains(t, runs[0].Error, "worker_capacity_exceeded")
-
-	// No execution:dispatch should have been sent for the failed occurrence.
-	// The only active execution is the one reported during session readiness.
+	require.Equal(t, definition.ID, record.TaskID)
+	require.Equal(t, "dispatched", record.Status)
 }
 
 
@@ -288,6 +283,7 @@ func TestWorkerManualRunNowDispatchesImmediatelyAtCapacity(t *testing.T) {
 	var command workerprotocol.WorkerExecutionDispatch
 	require.NoError(t, json.Unmarshal(dispatch.Data, &command))
 	require.Equal(t, result.Body.RunID, command.RunID)
+	require.Equal(t, workerprotocol.DispatchOriginManual, command.Origin)
 	require.Equal(t, definition.ID, command.TaskID)
 	require.Equal(t, "echo manual-backup", command.Script)
 }

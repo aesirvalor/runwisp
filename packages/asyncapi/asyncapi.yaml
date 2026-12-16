@@ -709,6 +709,11 @@ components:
         retryAfterMs: { type: integer, minimum: 0, maximum: 3600000 }
       required: [code, retry]
 
+    DispatchOrigin:
+      type: string
+      enum: [scheduled, manual]
+      description: Scheduled runs obey the Worker's concurrency limit; manual runs bypass that limit.
+
     WorkerExecutionDispatch:
       type: object
       description: |
@@ -718,6 +723,9 @@ components:
         schedule to the worker. script is a Bash-compatible script.
       properties:
         runId: { type: string, minLength: 1, maxLength: 128 }
+        origin:
+          $ref: "#/components/schemas/DispatchOrigin"
+          description: Omitted by older Controllers and interpreted as scheduled.
         taskId: { type: string, minLength: 1, maxLength: 128 }
         taskName: { type: string, minLength: 1, maxLength: 256 }
         script: { type: string, minLength: 1, maxLength: 1048576 }

@@ -162,6 +162,41 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 	if record.Status != RunStatusCancelled { t.Fatalf("status = %q, want cancelled", record.Status) }
 }
 
+func TestManagerAllowsManualDispatchBeyondScheduledCapacity(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	for _, runID := range []string{"manual-run-one", "manual-run-two"} {
+		dispatch := workerprotocol.WorkerExecutionDispatch{
+			RunID: runID, Origin: workerprotocol.DispatchOriginManual,
+			TaskID: "task-" + runID, TaskName: "Manual run", Script: "sleep 30",
+		}
+		payload, _ := json.Marshal(dispatch)
+		if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+			t.Fatalf("manual dispatch %s: %v", runID, err)
+		}
+		if message := nextManagerMessage(t, messages); message.Type != "execution:accepted" {
+			t.Fatalf("dispatch %s response = %q, want accepted", runID, message.Type)
+		}
+		if message := nextManagerMessage(t, messages); message.Type != "execution:started" {
+			t.Fatalf("dispatch %s second response = %q, want started", runID, message.Type)
+		}
+	}
+	if got := manager.ActiveCount(); got != 2 {
+		t.Fatalf("active executions = %d, want 2 despite scheduled capacity 1", got)
+	}
+	if !manager.Cancel("manual-run-one") || !manager.Cancel("manual-run-two") {
+		t.Fatal("both manual executions should be cancellable")
+	}
+}
+
 func TestManagerShutdownMarksActiveExecutionInterrupted(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
 	if err != nil { t.Fatal(err) }

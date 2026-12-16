@@ -592,7 +592,6 @@ func validWorkerSessionReady(ready workerprotocol.WorkerSessionReady, bootID str
 	if ready.BootID != bootID || ready.SentAtMs <= 0 ||
 		ready.ActiveCount < 0 || ready.ActiveCount > 1024 ||
 		ready.Capacity < 1 || ready.Capacity > 1024 ||
-		ready.ActiveCount > ready.Capacity ||
 		len(ready.ActiveExecutions) > 1024 ||
 		ready.ActiveCount != len(ready.ActiveExecutions) {
 		return false
@@ -615,7 +614,6 @@ func validWorkerHeartbeat(heartbeat workerprotocol.WorkerHeartbeat, bootID strin
 	if heartbeat.BootID != bootID || heartbeat.SentAtMs <= 0 ||
 		heartbeat.ActiveCount < 0 || heartbeat.ActiveCount > 1024 ||
 		heartbeat.Capacity < 1 || heartbeat.Capacity > 1024 ||
-		heartbeat.ActiveCount > heartbeat.Capacity ||
 		len(heartbeat.ActiveExecutions) > 1024 ||
 		heartbeat.ActiveCount != len(heartbeat.ActiveExecutions) {
 		return false

@@ -185,7 +185,15 @@ func (m *Manager) handleDispatch(ctx context.Context, conn *Connection, dispatch
 	if !errors.Is(err, ErrRunNotFound) {
 		return fmt.Errorf("check existing worker run %q: %w", dispatch.RunID, err)
 	}
-	if len(m.active) >= m.concurrency {
+	origin := dispatch.Origin
+	if origin == "" {
+		// Backward compatibility: dispatches from older Controllers are scheduled.
+		origin = workerprotocol.DispatchOriginScheduled
+	}
+	if origin != workerprotocol.DispatchOriginScheduled && origin != workerprotocol.DispatchOriginManual {
+		return conn.rejectDispatch(ctx, dispatch.RunID, dispatch.TaskID, "invalid_dispatch_origin", "dispatch origin must be scheduled or manual")
+	}
+	if origin == workerprotocol.DispatchOriginScheduled && len(m.active) >= m.concurrency {
 		return conn.rejectDispatch(ctx, dispatch.RunID, dispatch.TaskID, "worker_busy", "worker execution capacity is full")
 	}
 
