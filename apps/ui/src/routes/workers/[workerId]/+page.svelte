@@ -2,12 +2,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 <script lang="ts">
+    import { onMount } from "svelte";
     import { resolve } from "$app/paths";
     import { page } from "$app/stores";
     import { ArrowLeft, Copy, KeyRound, Pencil, Play, Plus, Server, Trash } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
     import { workersApi } from "$lib/api";
+    import { appEventStream } from "$lib/stores/app-stream";
     import { AsyncData } from "$lib/utils/async-data.svelte";
     import { SvelteDate } from "svelte/reactivity";
 
@@ -70,6 +72,26 @@
             credentialError = null;
             void workerData.fetch();
         }
+    });
+
+    onMount(() => {
+        let active = true;
+        const refresh = (data: string) => {
+            if (!active) return;
+            try {
+                const event = JSON.parse(data) as { workerId?: string };
+                if (event.workerId === workerId) void workerData.fetch();
+            } catch {
+                // Ignore malformed or unrelated SSE payloads.
+            }
+        };
+        const unsubscribeWorker = appEventStream.subscribe("worker.updated", refresh);
+        const unsubscribeExecution = appEventStream.subscribe("worker.execution.updated", refresh);
+        return () => {
+            active = false;
+            unsubscribeWorker();
+            unsubscribeExecution();
+        };
     });
 
     $effect(() => {

@@ -32,6 +32,7 @@ const (
 	EventConfigStale              EventType = "config.stale"
 	EventTasksChanged             EventType = "tasks.changed"
 	EventWorkerConnectionRejected EventType = "worker.connection_rejected"
+	EventWorkerUpdated            EventType = "worker.updated"
 	EventWorkerExecutionUpdated   EventType = "worker.execution.updated"
 	EventWorkerExecutionHeartbeat EventType = "worker.execution.heartbeat"
 	EventWorkerExecutionOutput    EventType = "worker.execution.output"
@@ -81,6 +82,7 @@ func (SystemSampleEvent) eventData()             {}
 func (ConfigStaleEvent) eventData()              {}
 func (TasksChangedEvent) eventData()             {}
 func (WorkerConnectionRejectedEvent) eventData() {}
+func (WorkerUpdatedEvent) eventData()            {}
 func (WorkerExecutionUpdatedEvent) eventData()   {}
 func (WorkerExecutionHeartbeatEvent) eventData() {}
 func (WorkerExecutionOutputEvent) eventData()    {}
@@ -116,6 +118,12 @@ type TasksChangedEvent struct{}
 type WorkerConnectionRejectedEvent struct {
 	WorkerID string `json:"workerId"`
 	Reason   string `json:"reason"`
+}
+
+// WorkerUpdatedEvent announces that a Worker profile changed connection or inventory state.
+type WorkerUpdatedEvent struct {
+	WorkerID string `json:"workerId"`
+	Status   string `json:"status"`
 }
 
 // WorkerExecutionUpdatedEvent announces a durable Worker execution state change.

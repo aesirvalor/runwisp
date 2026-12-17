@@ -2,11 +2,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 <script lang="ts">
+    import { onMount } from "svelte";
     import { resolve } from "$app/paths";
     import { Copy, KeyRound, Plus, Server } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
     import { workersApi } from "$lib/api";
+    import { appEventStream } from "$lib/stores/app-stream";
     import { AsyncData } from "$lib/utils/async-data.svelte";
 
     const workersData = new AsyncData(() => workersApi.getAll());
@@ -52,6 +54,20 @@
 
     $effect(() => {
         void workersData.fetch();
+    });
+
+    onMount(() => {
+        let active = true;
+        const refresh = () => {
+            if (active) void workersData.fetch();
+        };
+        const unsubscribeWorker = appEventStream.subscribe("worker.updated", refresh);
+        const unsubscribeExecution = appEventStream.subscribe("worker.execution.updated", refresh);
+        return () => {
+            active = false;
+            unsubscribeWorker();
+            unsubscribeExecution();
+        };
     });
 
     function formatDate(value: string | undefined): string {

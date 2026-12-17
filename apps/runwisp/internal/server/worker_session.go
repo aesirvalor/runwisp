@@ -266,6 +266,7 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	srv.setWorkerSession(credential.WorkerID, sessionID, credential.ID, conn, hello.Concurrency)
+	srv.publishWorkerUpdated(credential.WorkerID, "online")
 	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID, bootChanged)
 }
 
@@ -320,7 +321,9 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = srv.workerDB.DisconnectWorker(ctx, workerID, sessionID, reason, time.Now().UTC())
+		if err := srv.workerDB.DisconnectWorker(ctx, workerID, sessionID, reason, time.Now().UTC()); err == nil {
+			srv.publishWorkerUpdated(workerID, "offline")
+		}
 	}()
 
 	conn.SetReadLimit(workerMaxFrameBytes)
@@ -563,6 +566,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					session.setExecutionInventory(ready.ActiveExecutions, ready.Capacity)
 				}
 				reconciled = true
+				srv.publishWorkerUpdated(workerID, "online")
 			case "worker:goodbye":
 				var goodbye workerprotocol.WorkerGoodbye
 				if !workerPayloadObject(envelope.Data) || json.Unmarshal(envelope.Data, &goodbye) != nil {
@@ -584,6 +588,16 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 			}
 		}
 	}
+}
+
+func (srv *Server) publishWorkerUpdated(workerID, status string) {
+	if srv.eventBus == nil {
+		return
+	}
+	srv.eventBus.Publish(events.EventWorkerUpdated, events.WorkerUpdatedEvent{
+		WorkerID: workerID,
+		Status:   status,
+	})
 }
 
 func validWorkerSessionReady(ready workerprotocol.WorkerSessionReady, bootID string) bool {

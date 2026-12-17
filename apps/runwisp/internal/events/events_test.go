@@ -142,6 +142,18 @@ func TestEventBus(t *testing.T) {
 	})
 }
 
+func TestWorkerUpdatedEvent(t *testing.T) {
+	eb := NewEventBus()
+	var received Event
+	eb.Subscribe(EventWorkerUpdated, func(event Event) { received = event })
+
+	data := WorkerUpdatedEvent{WorkerID: "worker-01", Status: "online"}
+	eb.Publish(EventWorkerUpdated, data)
+
+	assert.Equal(t, EventWorkerUpdated, received.Type)
+	assert.Equal(t, data, received.Data)
+}
+
 func TestPublish_RecoversFromHandlerPanic(t *testing.T) {
 	eb := NewEventBus()
 	called := 0
