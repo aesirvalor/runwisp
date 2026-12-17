@@ -7,6 +7,8 @@ worker:
 
 controller:
   url: "https://runwisp.example.com"
+  # Optional: path to a PEM CA certificate for a self-signed Controller.
+  ca_file: ""
   allow_insecure: false
 
 execution:
