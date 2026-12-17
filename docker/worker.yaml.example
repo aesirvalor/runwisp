@@ -1,0 +1,16 @@
+# RunWisp Worker configuration.
+# Protect this file: it contains the Worker credential.
+
+worker:
+  id: "worker-backup-01"
+  token: "replace-with-issued-credential"
+
+controller:
+  url: "https://runwisp.example.com"
+  allow_insecure: false
+
+execution:
+  concurrency: 2
+
+storage:
+  state_path: "/var/lib/runwisp-worker/worker.db"
