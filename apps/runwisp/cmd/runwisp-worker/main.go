@@ -16,7 +16,7 @@ import (
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Printf("runwisp-worker %s\\n", version.Version)
+		fmt.Printf("runwisp-worker %s\n", version.Version)
 		return
 	}
 
