@@ -287,3 +287,87 @@ func TestWorkerManualRunNowDispatchesImmediatelyAtCapacity(t *testing.T) {
 	require.Equal(t, definition.ID, command.TaskID)
 	require.Equal(t, "echo manual-backup", command.Script)
 }
+
+
+// TestWorkerScheduledDispatchUsesUpdatedDefinition verifies that editing an
+// enabled execution replaces the live cron callback, not just the stored row.
+func TestWorkerScheduledDispatchUsesUpdatedDefinition(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
+	httpServer := httptest.NewServer(srv.router)
+	defer httpServer.Close()
+
+	headers := make(http.Header)
+	headers.Set("Authorization", "Bearer token")
+	conn, _, err := websocket.Dial(ctx,
+		"ws"+strings.TrimPrefix(httpServer.URL, "http")+"/api/v1/worker/ws",
+		&websocket.DialOptions{HTTPHeader: headers, Subprotocols: []string{workerSubprotocol}},
+	)
+	require.NoError(t, err)
+	defer conn.CloseNow()
+
+	send := func(messageType string, payload any) {
+		t.Helper()
+		data, marshalErr := json.Marshal(payload)
+		require.NoError(t, marshalErr)
+		frame, marshalErr := json.Marshal(workerprotocol.WorkerEnvelope{Type: messageType, Data: data})
+		require.NoError(t, marshalErr)
+		require.NoError(t, conn.Write(ctx, websocket.MessageText, frame))
+	}
+	readDispatch := func() workerprotocol.WorkerExecutionDispatch {
+		t.Helper()
+		for {
+			_, payload, readErr := conn.Read(ctx)
+			require.NoError(t, readErr)
+			var envelope workerprotocol.WorkerEnvelope
+			require.NoError(t, json.Unmarshal(payload, &envelope))
+			if envelope.Type != "execution:dispatch" {
+				continue
+			}
+			var dispatch workerprotocol.WorkerExecutionDispatch
+			require.NoError(t, json.Unmarshal(envelope.Data, &dispatch))
+			return dispatch
+		}
+	}
+
+	send("worker:hello", workerprotocol.WorkerHello{
+		WorkerID: "worker-1", BootID: "boot-update-schedule", Version: "1.0.0",
+		Os: "linux", Arch: "amd64", Host: "build-host",
+		Concurrency: 2, Capabilities: []string{"shell"},
+	})
+	_, payload, err := conn.Read(ctx)
+	require.NoError(t, err)
+	var welcome workerprotocol.WorkerEnvelope
+	require.NoError(t, json.Unmarshal(payload, &welcome))
+	require.Equal(t, "controller:welcome", welcome.Type)
+
+	create := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
+		"/api/workers/worker-1/executions",
+		`{"name":"Original backup","cron":"@every 1s","command":"echo original","enabled":true}`)
+	require.Equal(t, http.StatusCreated, create.Code, create.Body.String())
+	var definition WorkerExecutionDefinitionResponse
+	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &definition))
+
+	first := readDispatch()
+	require.Equal(t, definition.ID, first.TaskID)
+	require.Equal(t, "Original backup", first.TaskName)
+	require.Equal(t, "echo original", first.Script)
+
+	update := workerExecutionDefinitionRequest(t, srv, http.MethodPut,
+		"/api/workers/worker-1/executions/"+definition.ID,
+		`{"name":"Updated backup","cron":"@every 1s","command":"echo updated","enabled":true}`)
+	require.Equal(t, http.StatusOK, update.Code, update.Body.String())
+
+	second := readDispatch()
+	require.NotEqual(t, first.RunID, second.RunID)
+	require.Equal(t, definition.ID, second.TaskID)
+	require.Equal(t, "Updated backup", second.TaskName)
+	require.Equal(t, "echo updated", second.Script)
+
+	record, err := srv.workerDB.GetWorkerExecution(ctx, "worker-1", second.RunID)
+	require.NoError(t, err)
+	require.Equal(t, "Updated backup", record.TaskName)
+	require.Equal(t, "dispatched", record.Status)
+}
