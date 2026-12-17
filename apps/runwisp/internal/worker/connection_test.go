@@ -6,6 +6,9 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
+	"os"
+	"path/filepath"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -160,5 +163,57 @@ func TestConnectRejectsServerWithoutWorkerSubprotocol(t *testing.T) {
 	}, server.Client())
 	if err == nil {
 		t.Fatal("expected missing subprotocol to be rejected")
+	}
+}
+
+
+func TestConnectTrustsConfiguredControllerCA(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+			Subprotocols: []string{workerSubprotocol},
+		})
+		if err != nil {
+			t.Errorf("accept WebSocket: %v", err)
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		_, _, err = conn.Read(r.Context())
+		if err != nil {
+			return
+		}
+		welcomeData, _ := json.Marshal(workerprotocol.ControllerWelcome{
+			WorkerID: "worker-123", SessionID: "session-456",
+			HeartbeatIntervalMs: 5000, HeartbeatTimeoutMs: 15000, MaxFrameBytes: 1048576,
+		})
+		response, _ := json.Marshal(workerprotocol.WorkerEnvelope{Type: "controller:welcome", Data: welcomeData})
+		_ = conn.Write(r.Context(), websocket.MessageText, response)
+	}))
+	defer server.Close()
+
+	caPath := filepath.Join(t.TempDir(), "controller-ca.crt")
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if err := os.WriteFile(caPath, certPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	serverURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{
+		ControllerURL: serverURL, CAFile: caPath, WorkerID: "worker-123",
+		Credential: "test-worker-token", Version: "1.0.0", Concurrency: 1,
+	}
+	connection, err := Connect(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("Connect with configured CA: %v", err)
+	}
+	defer connection.Close()
+}
+
+func TestControllerHTTPClientRejectsInvalidCAFile(t *testing.T) {
+	cfg := Config{CAFile: filepath.Join(t.TempDir(), "missing.crt")}
+	_, err := controllerHTTPClient(cfg)
+	if err == nil {
+		t.Fatal("expected missing CA file to be rejected")
 	}
 }
