@@ -9,7 +9,7 @@ Controller over WSS; it does not publish an inbound port.
 From the repository root:
 
 ```bash
-docker/build-worker-local.sh --load -t runwisp/worker:dev
+bash docker/build-worker-local.sh --load -t runwisp/worker:dev
 ```
 
 To build for both supported Linux architectures and push a multi-platform
@@ -25,7 +25,7 @@ You can also reuse the cross-compiled binaries produced by
 `apps/runwisp/scripts/build-all.sh`:
 
 ```bash
-docker/build-worker-local.sh --dist apps/runwisp/dist --load -t runwisp/worker:dev
+bash docker/build-worker-local.sh --dist apps/runwisp/dist --load -t runwisp/worker:dev
 ```
 
 ## Run with Docker Compose
