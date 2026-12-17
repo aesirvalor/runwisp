@@ -1,0 +1,26 @@
+# Example standalone Worker deployment.
+# Put the credential in a protected .env file or inject it from your secret
+# manager. Do not commit real credentials.
+services:
+  runwisp-worker:
+    image: runwisp/worker:${RUNWISP_VERSION:-latest}
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+    environment:
+      RUNWISP_CONTROLLER_URL: ${RUNWISP_CONTROLLER_URL:?set the Controller URL}
+      RUNWISP_WORKER_ID: ${RUNWISP_WORKER_ID:?set the registered Worker ID}
+      RUNWISP_WORKER_TOKEN: ${RUNWISP_WORKER_TOKEN:?set the Worker credential}
+      RUNWISP_WORKER_CONCURRENCY: ${RUNWISP_WORKER_CONCURRENCY:-1}
+      RUNWISP_WORKER_STATE_PATH: /var/lib/runwisp-worker/worker.db
+    volumes:
+      - runwisp-worker-data:/var/lib/runwisp-worker
+
+volumes:
+  runwisp-worker-data:
