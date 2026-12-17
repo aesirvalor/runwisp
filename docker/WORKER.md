@@ -49,9 +49,11 @@ docker compose -f compose.worker.yml logs -f
 ```
 
 The compose example stores the Worker's SQLite state in the named
-`runwisp-worker-data` volume. Keep that volume when replacing or upgrading the
-container. Losing it removes the Worker's durable recovery and output-delivery
-state; do not use an ephemeral container filesystem for this path.
+`runwisp-worker-data` volume and uses a separate persistent `/workspace` volume
+for relative paths used by dispatched scripts. Keep both volumes when replacing
+or upgrading the container. Losing the state volume removes the Worker's durable
+recovery and output-delivery state. Add narrowly scoped bind mounts for any host
+files your scripts need; do not mount the Docker socket or broad host directories.
 
 ## Configuration
 
