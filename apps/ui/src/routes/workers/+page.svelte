@@ -197,7 +197,7 @@
             <div class="rounded-[3px] border border-dashed border-outline bg-surface-raised">
                 <EmptyState
                     title="No workers registered"
-                    description="Register a worker through the Workers API before assigning remote executions."
+                    description="Register a worker to issue its first credential, then configure the worker process to connect to this controller."
                     icon={Server}
                 />
             </div>
