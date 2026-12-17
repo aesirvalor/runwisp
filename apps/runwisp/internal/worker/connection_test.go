@@ -211,7 +211,11 @@ func TestConnectTrustsConfiguredControllerCA(t *testing.T) {
 }
 
 func TestControllerHTTPClientRejectsInvalidCAFile(t *testing.T) {
-	cfg := Config{CAFile: filepath.Join(t.TempDir(), "missing.crt")}
+	controllerURL, parseErr := url.Parse("https://controller.example.com")
+	if parseErr != nil {
+		t.Fatal(parseErr)
+	}
+	cfg := Config{ControllerURL: controllerURL, CAFile: filepath.Join(t.TempDir(), "missing.crt")}
 	_, err := controllerHTTPClient(cfg)
 	if err == nil {
 		t.Fatal("expected missing CA file to be rejected")
