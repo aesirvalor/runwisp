@@ -95,6 +95,17 @@ tasks:
     outputs:
       - 'runwisp'
 
+  build-worker:
+    description: 'Build the standalone runwisp-worker binary without the web UI.'
+    command: './scripts/build-worker.sh'
+    toolchain: 'system'
+    inputs:
+      - '@group(go)'
+      - 'scripts/build-worker.sh'
+      - 'scripts/metadata.sh'
+    outputs:
+      - 'runwisp-worker'
+
   build-all:
     description: 'Cross-compile binaries for all supported platforms.'
     command: './scripts/build-all.sh'
