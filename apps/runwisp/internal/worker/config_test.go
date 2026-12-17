@@ -37,6 +37,7 @@ const validWorkerYAML = `worker:
   token: "worker-secret"
 controller:
   url: "https://controller.example/base?discard=yes#fragment"
+  ca_file: "/etc/runwisp/controller-ca.crt"
   allow_insecure: false
 execution:
   concurrency: 4
@@ -77,6 +78,7 @@ func TestLoadConfigYAML(t *testing.T) {
 	assert.Equal(t, "worker-postgresbackup-cluster1", cfg.WorkerID)
 	assert.Equal(t, 4, cfg.Concurrency)
 	assert.Equal(t, "/var/lib/runwisp-worker/state.db", cfg.StatePath)
+	assert.Equal(t, "/etc/runwisp/controller-ca.crt", cfg.CAFile)
 	assert.Equal(t, "wss://controller.example/api/v1/worker/ws", cfg.WebSocketURL())
 }
 
@@ -172,4 +174,19 @@ func TestLoadConfigReturnsConfigCreatedSentinel(t *testing.T) {
 	clearWorkerEnv(t)
 	_, err := LoadConfig("1.0.0", filepath.Join(t.TempDir(), "worker.yaml"))
 	require.True(t, errors.Is(err, ErrConfigCreated))
+}
+
+
+func TestLoadConfigAllowsEmptyControllerCAFile(t *testing.T) {
+	clearWorkerEnv(t)
+	cfg, err := LoadConfig("1.2.3", writeWorkerConfig(t, validWorkerYAML))
+	require.NoError(t, err)
+	assert.Empty(t, cfg.CAFile)
+}
+
+func TestLoadConfigRejectsUnknownControllerCAFileType(t *testing.T) {
+	clearWorkerEnv(t)
+	yaml := strings.Replace(validWorkerYAML, "allow_insecure: false", "ca_file: [not, a, string]\n  allow_insecure: false", 1)
+	_, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
+	require.Error(t, err)
 }
