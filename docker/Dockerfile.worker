@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: PoppyCake, s.r.o.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Minimal runtime image for the standalone remote Worker. Build context is
+# arranged by docker/build-worker-local.sh or the release workflow:
+# docker/context/<amd64|arm64>/runwisp-worker.
+
+ARG BASE=alpine
+
+FROM alpine:3.22 AS base-alpine
+RUN apk add --no-cache ca-certificates bash tzdata tini
+
+FROM debian:trixie-slim AS base-debian
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates bash tzdata tini \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM base-${BASE} AS runtime
+
+ARG TARGETARCH
+ARG VERSION=0.0.0-dev
+
+LABEL org.opencontainers.image.title="RunWisp Worker" \
+    org.opencontainers.image.description="Remote execution agent for RunWisp" \
+    org.opencontainers.image.url="https://runwisp.com" \
+    org.opencontainers.image.documentation="https://docs.runwisp.com" \
+    org.opencontainers.image.source="https://github.com/runwisp/runwisp" \
+    org.opencontainers.image.licenses="GPL-3.0-or-later" \
+    org.opencontainers.image.version="${VERSION}"
+
+COPY context/${TARGETARCH}/runwisp-worker /usr/local/bin/runwisp-worker
+RUN chmod 0755 /usr/local/bin/runwisp-worker
+
+ENV RUNWISP_WORKER_STATE_PATH=/var/lib/runwisp-worker/worker.db
+
+VOLUME ["/var/lib/runwisp-worker"]
+
+# Worker executes controller-authorized shell commands, so bash is included.
+# tini forwards signals and reaps orphaned child processes.
+ENTRYPOINT ["tini", "-s", "--", "runwisp-worker"]
