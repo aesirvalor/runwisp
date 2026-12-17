@@ -252,6 +252,11 @@ export const runsApi = {
 };
 
 export const workersApi = {
+    createWorker: async (input: { id: string; name: string }) => {
+        const { data } = await apiClient.POST("/api/workers", { body: input });
+        return unwrap(data);
+    },
+
     getAll: async () => {
         const { data } = await apiClient.GET("/api/workers");
         return unwrap(data).items ?? [];
