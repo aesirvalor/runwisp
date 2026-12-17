@@ -103,6 +103,7 @@ tasks:
       - '@group(go)'
       - 'scripts/build-worker.sh'
       - 'scripts/metadata.sh'
+      - '/CHANGELOG.md'
     outputs:
       - 'runwisp-worker'
 
