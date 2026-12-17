@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Cross-compile runwisp for all supported platforms.
+# Cross-compile the controller and standalone Worker for all supported platforms.
 #
-# Output: dist/<target>/runwisp  (e.g. dist/linux-x64/runwisp)
+# Output: dist/<target>/runwisp and dist/<target>/runwisp-worker
 #
 # Environment variables:
 #   TARGETS  – space-separated list of targets to build (default: all)
@@ -42,9 +42,13 @@ for target in ${targets}; do
   outdir="dist/${target}"
   mkdir -p "${outdir}"
 
-  printf '  Building %s/%s → %s/runwisp\n' "${goos}" "${goarch}" "${outdir}"
+  printf '  Building controller %s/%s → %s/runwisp\n' "${goos}" "${goarch}" "${outdir}"
   GOOS="${goos}" GOARCH="${goarch}" CGO_ENABLED=0 \
     go build -ldflags "${ldflags}" -o "${outdir}/runwisp" ./cmd/runwisp
+
+  printf '  Building Worker %s/%s → %s/runwisp-worker\n' "${goos}" "${goarch}" "${outdir}"
+  GOOS="${goos}" GOARCH="${goarch}" CGO_ENABLED=0 \
+    go build -ldflags "${ldflags}" -o "${outdir}/runwisp-worker" ./cmd/runwisp-worker
 done
 
-printf 'Done. Binaries in dist/\n'
+printf 'Done. Controller and Worker binaries in dist/\n'
