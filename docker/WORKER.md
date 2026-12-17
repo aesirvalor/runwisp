@@ -28,43 +28,61 @@ You can also reuse the cross-compiled binaries produced by
 bash docker/build-worker-local.sh --dist apps/runwisp/dist --load -t runwisp/worker:dev
 ```
 
-## Run with Docker Compose
+## Configure with YAML
 
-Copy `docker/compose.worker.yml` into your deployment directory and create a
-protected `.env` file containing the values issued by the Controller:
+Copy the example configuration and edit it with the Worker ID and credential
+issued by the Controller:
 
-```dotenv
-RUNWISP_VERSION=dev
-RUNWISP_CONTROLLER_URL=https://runwisp.example.com
-RUNWISP_WORKER_ID=worker-backup-01
-RUNWISP_WORKER_TOKEN=replace-with-issued-credential
-RUNWISP_WORKER_CONCURRENCY=2
+```bash
+cp docker/worker.yaml.example worker.yaml
+chmod 600 worker.yaml
 ```
 
-Then start the Worker:
+Set the Controller URL, Worker ID, credential, concurrency, and state database
+path in `worker.yaml`. Do not commit a real credential.
+
+The standalone binary uses `./worker.yaml` by default. On first start, if the
+file is missing, it creates a template with mode `0600` and exits so you can
+edit it. It never overwrites an existing file. Use
+`runwisp-worker --config /path/to/worker.yaml` to select another location.
+
+Environment variables remain supported as optional overrides, useful for
+secret injection in orchestrated deployments. They are not required when the
+YAML file contains the configuration.
+
+## Run with Docker Compose
+
+Copy both `docker/compose.worker.yml` and `docker/worker.yaml.example` into
+your deployment directory (rename the latter to `worker.yaml`), then edit
+`worker.yaml`. Start the Worker:
 
 ```bash
 docker compose -f compose.worker.yml up -d
 docker compose -f compose.worker.yml logs -f
 ```
 
-The compose example stores the Worker's SQLite state in the named
-`runwisp-worker-data` volume and uses a separate persistent `/workspace` volume
-for relative paths used by dispatched scripts. Keep both volumes when replacing
-or upgrading the container. Losing the state volume removes the Worker's durable
-recovery and output-delivery state. Add narrowly scoped bind mounts for any host
-files your scripts need; do not mount the Docker socket or broad host directories.
+Compose mounts the configuration read-only at `/etc/runwisp/worker.yaml`.
+The Worker's SQLite state is stored in the named `runwisp-worker-data` volume
+and scripts use a separate persistent `/workspace` volume. Keep both volumes
+when replacing or upgrading the container. Losing the state volume removes the
+Worker's durable recovery and output-delivery state. Add narrowly scoped bind
+mounts for any host files your scripts need; do not mount the Docker socket or
+broad host directories.
 
-## Configuration
+## Configuration reference
 
-| Variable | Required | Default | Purpose |
+| YAML key | Required | Default | Purpose |
 | --- | --- | --- | --- |
-| `RUNWISP_CONTROLLER_URL` | yes | — | Controller base URL; use `https://` in production |
-| `RUNWISP_WORKER_ID` | yes | — | Exact registered Worker ID |
-| `RUNWISP_WORKER_TOKEN` | yes | — | Credential issued by the Controller |
-| `RUNWISP_WORKER_CONCURRENCY` | no | `1` | Scheduled execution capacity |
-| `RUNWISP_WORKER_STATE_PATH` | no | image path | SQLite state database path |
-| `RUNWISP_WORKER_ALLOW_INSECURE` | no | `false` | Explicit opt-in for trusted-network `http://` testing only |
+| `worker.id` | yes | — | Exact registered Worker ID |
+| `worker.token` | yes | — | Credential issued by the Controller |
+| `controller.url` | yes | — | Controller base URL; use `https://` in production |
+| `controller.allow_insecure` | no | `false` | Explicit opt-in for trusted-network `http://` testing only |
+| `execution.concurrency` | no | `1` | Scheduled execution capacity |
+| `storage.state_path` | no | `./data/worker.db` | SQLite state database path |
+
+Environment overrides are `RUNWISP_WORKER_ID`, `RUNWISP_WORKER_TOKEN`,
+`RUNWISP_CONTROLLER_URL`, `RUNWISP_WORKER_CONCURRENCY`,
+`RUNWISP_WORKER_STATE_PATH`, and `RUNWISP_WORKER_ALLOW_INSECURE`.
 
 The Worker executes shell commands authorized by the Controller. Treat the
 Controller and its Worker credentials as privileged remote-code access. Protect
