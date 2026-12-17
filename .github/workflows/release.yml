@@ -861,3 +861,122 @@ jobs:
               exit 1
             }
           fi
+  docker-worker-publish:
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish == 'docker')
+    name: Publish Worker Docker image (${matrix.base})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        base: [alpine, debian]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${github.event_name == 'release' && github.event.release.tag_name || github.ref}
+          sparse-checkout: docker
+
+      - name: Compute version and prerelease flag
+        id: version
+        env:
+          TAG: ${github.event.release.tag_name || inputs.tag}
+        run: |
+          VERSION="${TAG#v}"
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          if [[ "${VERSION}" == *-* ]]; then
+            echo "PRERELEASE=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "PRERELEASE=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download Worker release binaries
+        env:
+          GH_TOKEN: ${github.token}
+          TAG: ${github.event.release.tag_name || inputs.tag}
+        run: |
+          mkdir -p /tmp/dl docker/context/amd64 docker/context/arm64
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern 'runwisp-worker-linux-x64.tar.gz' --dir /tmp/dl
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --pattern 'runwisp-worker-linux-arm64.tar.gz' --dir /tmp/dl
+          tar xzf /tmp/dl/runwisp-worker-linux-x64.tar.gz -C docker/context/amd64
+          tar xzf /tmp/dl/runwisp-worker-linux-arm64.tar.gz -C docker/context/arm64
+          chmod +x docker/context/amd64/runwisp-worker docker/context/arm64/runwisp-worker
+
+      - name: Compute Worker image tags
+        id: tags
+        env:
+          VERSION: ${steps.version.outputs.VERSION}
+          PRERELEASE: ${steps.version.outputs.PRERELEASE}
+          BASE: ${matrix.base}
+        run: |
+          image="runwisp/worker"
+          minor_version="${VERSION%.*}"
+          major_version="${VERSION%%.*}"
+          suffix=""
+          if [[ "${BASE}" == "debian" ]]; then
+            suffix="-debian"
+          fi
+          names=("${VERSION}")
+          if [[ "${PRERELEASE}" != "true" ]]; then
+            names+=("${minor_version}" "${major_version}" "latest")
+          fi
+          tags=()
+          for name in "${names[@]}"; do
+            tags+=("${image}:${name}${suffix}")
+          done
+          if [[ "${BASE}" == "alpine" ]]; then
+            for name in "${names[@]}"; do
+              tags+=("${image}:${name}-alpine")
+            done
+          fi
+          {
+            echo "TAGS<<TAGS_EOF"
+            printf '%s\n' "${tags[@]}"
+            echo "TAGS_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v3
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v3
+        with:
+          username: ${secrets.DOCKERHUB_USERNAME}
+          password: ${secrets.DOCKERHUB_TOKEN}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
+        with:
+          context: docker
+          file: docker/Dockerfile.worker
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            BASE=${matrix.base}
+            VERSION=${steps.version.outputs.VERSION}
+          tags: ${steps.tags.outputs.TAGS}
+
+      - name: Attest Worker image provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/runwisp/worker
+          subject-digest: ${steps.push.outputs.digest}
+          push-to-registry: true
+
+      - name: Verify the published Worker image
+        env:
+          VERSION: ${steps.version.outputs.VERSION}
+          TAGS: ${steps.tags.outputs.TAGS}
+        run: |
+          tag=$(printf '%s\n' "${TAGS}" | head -1)
+          echo "verifying ${tag}"
+          reported=$(docker run --rm --platform linux/amd64 --entrypoint runwisp-worker "${tag}" --version)
+          echo "${reported}"
+          case "${reported}" in
+            *"${VERSION}"*) ;;
+            *)
+              echo "image reports '${reported}', expected version ${VERSION}" >&2
+              exit 1
+              ;;
+          esac
+
