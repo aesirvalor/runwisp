@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/storage"
 	"github.com/stretchr/testify/require"
 )
 
@@ -370,4 +371,33 @@ func TestWorkerScheduledDispatchUsesUpdatedDefinition(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Updated backup", record.TaskName)
 	require.Equal(t, "dispatched", record.Status)
+}
+
+
+// TestWorkerScheduledOccurrenceFailsImmediatelyWhenWorkerIsOffline verifies
+// scheduled work is recorded as failed rather than queued for a later reconnect.
+func TestWorkerScheduledOccurrenceFailsImmediatelyWhenWorkerIsOffline(t *testing.T) {
+	ctx := context.Background()
+	srv, _ := newWorkerExecutionDefinitionTestServer(t, true)
+
+	create := workerExecutionDefinitionRequest(t, srv, http.MethodPost,
+		"/api/workers/worker-1/executions",
+		`{"name":"Offline backup","cron":"@every 1h","command":"echo backup","enabled":true}`)
+	require.Equal(t, http.StatusCreated, create.Code, create.Body.String())
+
+	var definition WorkerExecutionDefinitionResponse
+	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &definition))
+
+	// The test Worker profile has no active session. Invoke the same dispatch
+	// callback used by the cron scheduler to make this occurrence deterministic.
+	srv.dispatchScheduledWorkerExecution(storage.WorkerExecutionDefinition{
+		ID: definition.ID, WorkerID: definition.WorkerID, Name: definition.Name,
+		Cron: definition.Cron, Command: definition.Command, Enabled: definition.Enabled,
+	})
+
+	runs, err := srv.workerDB.ListWorkerExecutions(ctx, definition.WorkerID, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	require.Equal(t, "failed", runs[0].Status)
+	require.Contains(t, runs[0].Error, "worker_unavailable")
 }
