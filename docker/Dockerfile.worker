@@ -31,8 +31,7 @@ LABEL org.opencontainers.image.title="RunWisp Worker" \
 COPY context/${TARGETARCH}/runwisp-worker /usr/local/bin/runwisp-worker
 RUN chmod 0755 /usr/local/bin/runwisp-worker
 
-ENV RUNWISP_WORKER_STATE_PATH=/var/lib/runwisp-worker/worker.db \
-    HOME=/tmp
+ENV HOME=/tmp
 
 WORKDIR /workspace
 VOLUME ["/var/lib/runwisp-worker", "/workspace"]
