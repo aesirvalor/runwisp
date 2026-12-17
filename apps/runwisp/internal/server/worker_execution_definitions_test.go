@@ -237,3 +237,39 @@ func TestWorkerExecutionRunHistoryAndOutputAPI(t *testing.T) {
 		"/api/workers/missing-worker/runs/"+run.RunID, "")
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }
+
+
+func TestWorkerExecutionSchedulesRestoreFromPersistentDefinitions(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(ctx, "worker-1", "credential-1", "build-host", sha256.Sum256([]byte("token")), now))
+
+	enabled := storage.WorkerExecutionDefinition{
+		ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", WorkerID: "worker-1",
+		Name: "Restored backup", Cron: "@every 1h", Command: "echo restored", Enabled: true,
+	}
+	disabled := storage.WorkerExecutionDefinition{
+		ID: "01ARZ3NDEKTSV4RRFFQ69G5FAW", WorkerID: "worker-1",
+		Name: "Disabled backup", Cron: "@every 1h", Command: "echo disabled", Enabled: false,
+	}
+	require.NoError(t, workerDB.CreateWorkerExecutionDefinition(ctx, enabled, now))
+	require.NoError(t, workerDB.CreateWorkerExecutionDefinition(ctx, disabled, now))
+
+	scheduler := runtime.NewScheduler(nil, map[string]*model.Task{}, time.UTC, nil)
+	_, err := scheduler.Start()
+	require.NoError(t, err)
+	t.Cleanup(scheduler.Stop)
+
+	// Constructing the Controller restores enabled definitions from SQLite.
+	_, _, _, _ = setupServerWithOpts(t, func(opts *Options) {
+		opts.WorkerDB = workerDB
+		opts.Scheduler = scheduler
+	})
+
+	// Existing registration means restoration added the enabled schedule.
+	require.Error(t, scheduler.AddExternalSchedule(enabled.ID, "@every 2h", func() {}))
+	// Disabled definitions are deliberately absent and can be registered.
+	require.NoError(t, scheduler.AddExternalSchedule(disabled.ID, "@every 2h", func() {}))
+	scheduler.RemoveExternalSchedule(disabled.ID)
+}
