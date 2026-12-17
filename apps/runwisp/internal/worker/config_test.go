@@ -4,6 +4,8 @@
 package worker
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,34 +14,64 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLoadConfigDisabledWithoutCredential(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "")
-	t.Setenv("RUNWISP_WORKER_ID", "")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "")
-	t.Setenv("RUNWISP_WORKER_STATE_PATH", "")
-	cfg, err := LoadConfig("1.2.3")
-	require.NoError(t, err)
-	assert.Empty(t, cfg.Credential)
-	assert.Nil(t, cfg.ControllerURL)
-	assert.Empty(t, cfg.StatePath)
+func clearWorkerEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"RUNWISP_WORKER_TOKEN", "RUNWISP_WORKER_ID", "RUNWISP_CONTROLLER_URL",
+		"RUNWISP_WORKER_STATE_PATH", "RUNWISP_WORKER_CONCURRENCY",
+		"RUNWISP_WORKER_ALLOW_INSECURE",
+	} {
+		t.Setenv(key, "")
+	}
 }
 
-func TestLoadConfigRequiresControllerURL(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "")
-	_, err := LoadConfig("1.2.3")
-	require.ErrorContains(t, err, "RUNWISP_CONTROLLER_URL is required")
+func writeWorkerConfig(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "worker.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0600))
+	return path
 }
 
-func TestLoadConfigHTTPS(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example/base?discard=yes#fragment")
-	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "4")
-	t.Setenv("RUNWISP_WORKER_STATE_PATH", "/var/lib/runwisp-worker/state.db")
-	cfg, err := LoadConfig("1.2.3")
+const validWorkerYAML = `worker:
+  id: "worker-postgresbackup-cluster1"
+  token: "worker-secret"
+controller:
+  url: "https://controller.example/base?discard=yes#fragment"
+  allow_insecure: false
+execution:
+  concurrency: 4
+storage:
+  state_path: "/var/lib/runwisp-worker/state.db"
+`
+
+func TestLoadConfigCreatesDefaultFileOnFirstRun(t *testing.T) {
+	clearWorkerEnv(t)
+	path := filepath.Join(t.TempDir(), "nested", "worker.yaml")
+	_, err := LoadConfig("1.2.3", path)
+	require.ErrorIs(t, err, ErrConfigCreated)
+	info, statErr := os.Stat(path)
+	require.NoError(t, statErr)
+	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Contains(t, string(data), "allow_insecure: false")
+	assert.Contains(t, string(data), "state_path: \"./data/worker.db\"")
+}
+
+func TestLoadConfigDoesNotOverwriteExistingFile(t *testing.T) {
+	clearWorkerEnv(t)
+	path := writeWorkerConfig(t, "keep: this\n")
+	_, err := LoadConfig("1.2.3", path)
+	require.ErrorContains(t, err, "refusing to overwrite")
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	assert.Equal(t, "keep: this\n", string(data))
+}
+
+func TestLoadConfigYAML(t *testing.T) {
+	clearWorkerEnv(t)
+	path := writeWorkerConfig(t, validWorkerYAML)
+	cfg, err := LoadConfig("1.2.3", path)
 	require.NoError(t, err)
 	assert.Equal(t, "worker-secret", cfg.Credential)
 	assert.Equal(t, "worker-postgresbackup-cluster1", cfg.WorkerID)
@@ -48,77 +80,96 @@ func TestLoadConfigHTTPS(t *testing.T) {
 	assert.Equal(t, "wss://controller.example/api/v1/worker/ws", cfg.WebSocketURL())
 }
 
+func TestLoadConfigEnvironmentOverridesYAML(t *testing.T) {
+	clearWorkerEnv(t)
+	path := writeWorkerConfig(t, validWorkerYAML)
+	t.Setenv("RUNWISP_WORKER_TOKEN", "override-secret")
+	t.Setenv("RUNWISP_WORKER_ID", "worker-override")
+	t.Setenv("RUNWISP_CONTROLLER_URL", "https://override.example")
+	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "8")
+	t.Setenv("RUNWISP_WORKER_STATE_PATH", "/tmp/override.db")
+	cfg, err := LoadConfig("1.2.3", path)
+	require.NoError(t, err)
+	assert.Equal(t, "override-secret", cfg.Credential)
+	assert.Equal(t, "worker-override", cfg.WorkerID)
+	assert.Equal(t, "https://override.example/api/v1/worker/ws", cfg.WebSocketURL())
+	assert.Equal(t, 8, cfg.Concurrency)
+	assert.Equal(t, "/tmp/override.db", cfg.StatePath)
+}
+
 func TestLoadConfigRejectsInsecureHTTPByDefault(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "http://localhost:9477")
-	t.Setenv("RUNWISP_WORKER_ALLOW_INSECURE", "")
-	_, err := LoadConfig("1.2.3")
+	clearWorkerEnv(t)
+	path := writeWorkerConfig(t, strings.Replace(validWorkerYAML, "https://controller.example/base?discard=yes#fragment", "http://localhost:9477", 1))
+	_, err := LoadConfig("1.2.3", path)
 	require.ErrorContains(t, err, "insecure")
 }
 
 func TestLoadConfigAllowsHTTPOnlyWhenExplicitlyEnabled(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "http://localhost:9477")
-	t.Setenv("RUNWISP_WORKER_ALLOW_INSECURE", "true")
-	cfg, err := LoadConfig("1.2.3")
+	clearWorkerEnv(t)
+	yaml := strings.Replace(validWorkerYAML, "https://controller.example/base?discard=yes#fragment", "http://localhost:9477", 1)
+	yaml = strings.Replace(yaml, "allow_insecure: false", "allow_insecure: true", 1)
+	cfg, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
 	require.NoError(t, err)
 	assert.Equal(t, "ws://localhost:9477/api/v1/worker/ws", cfg.WebSocketURL())
 }
 
 func TestLoadConfigRejectsURLCredentials(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "https://user:password@controller.example")
-	_, err := LoadConfig("1.2.3")
+	clearWorkerEnv(t)
+	yaml := strings.Replace(validWorkerYAML, "https://controller.example/base?discard=yes#fragment", "https://user:password@controller.example", 1)
+	_, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
 	require.ErrorContains(t, err, "credentials must not be embedded")
 }
 
-func TestLoadConfigConcurrencyValidation(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
-	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "0")
-	_, err := LoadConfig("1.2.3")
-	require.ErrorContains(t, err, "between 1 and 1024")
+func TestLoadConfigValidatesRequiredFieldsAndWorkerID(t *testing.T) {
+	clearWorkerEnv(t)
+	for _, tc := range []struct{ name, yaml, want string }{
+		{"missing id", strings.Replace(validWorkerYAML, "worker-postgresbackup-cluster1", "", 1), "worker.id is required"},
+		{"missing token", strings.Replace(validWorkerYAML, "worker-secret", "", 1), "worker.token is required"},
+		{"invalid id", strings.Replace(validWorkerYAML, "worker-postgresbackup-cluster1", "../other-worker", 1), "worker.id must contain"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := LoadConfig("1.0.0", writeWorkerConfig(t, tc.yaml))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestLoadConfigValidatesConcurrency(t *testing.T) {
+	clearWorkerEnv(t)
+	yaml := strings.Replace(validWorkerYAML, "concurrency: 4", "concurrency: 0", 1)
+	_, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
+	require.ErrorContains(t, err, "execution.concurrency")
 }
 
 func TestLoadConfigDefaults(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-postgresbackup-cluster1")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
-	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "")
-	cfg, err := LoadConfig("")
+	clearWorkerEnv(t)
+	yaml := strings.Replace(validWorkerYAML, "concurrency: 4", "concurrency: 0", 1)
+	yaml = strings.Replace(yaml, "/var/lib/runwisp-worker/state.db", "", 1)
+	cfg, err := LoadConfig("", writeWorkerConfig(t, yaml))
 	require.NoError(t, err)
 	assert.Equal(t, defaultWorkerConcurrency, cfg.Concurrency)
+	assert.Equal(t, "./data/worker.db", cfg.StatePath)
 	assert.Equal(t, "0.0.0", cfg.Version)
 }
 
-func TestLoadConfigDefaultsWorkerStatePath(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "worker-default-state")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
-	t.Setenv("RUNWISP_WORKER_STATE_PATH", "")
-	cfg, err := LoadConfig("1.0.0")
+func TestLoadConfigRejectsUnknownYAMLFields(t *testing.T) {
+	clearWorkerEnv(t)
+	_, err := LoadConfig("1.0.0", writeWorkerConfig(t, validWorkerYAML+"unknown: true\n"))
+	require.Error(t, err)
+}
+
+func TestLoadConfigAllowInsecureEnvironmentOverride(t *testing.T) {
+	clearWorkerEnv(t)
+	yaml := strings.Replace(validWorkerYAML, "https://controller.example/base?discard=yes#fragment", "http://localhost:9477", 1)
+	path := writeWorkerConfig(t, yaml)
+	t.Setenv("RUNWISP_WORKER_ALLOW_INSECURE", "true")
+	cfg, err := LoadConfig("1.2.3", path)
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(cfg.StatePath, filepath.Join("runwisp", "workers", "worker-default-state", "worker.db")))
+	assert.Equal(t, "ws://localhost:9477/api/v1/worker/ws", cfg.WebSocketURL())
 }
 
-func TestLoadConfigRequiresWorkerID(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "")
-	t.Setenv("RUNWISP_WORKER_ID", "")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
-	_, err := LoadConfig("1.0.0")
-	require.ErrorContains(t, err, "RUNWISP_WORKER_ID is required")
-}
-
-func TestLoadConfigRejectsInvalidWorkerID(t *testing.T) {
-	t.Setenv("RUNWISP_WORKER_TOKEN", "worker-secret")
-	t.Setenv("RUNWISP_WORKER_ID", "../other-worker")
-	t.Setenv("RUNWISP_WORKER_ID", "../other-worker")
-	t.Setenv("RUNWISP_CONTROLLER_URL", "https://controller.example")
-	_, err := LoadConfig("1.0.0")
-	require.ErrorContains(t, err, "RUNWISP_WORKER_ID must contain")
+func TestLoadConfigReturnsConfigCreatedSentinel(t *testing.T) {
+	clearWorkerEnv(t)
+	_, err := LoadConfig("1.0.0", filepath.Join(t.TempDir(), "worker.yaml"))
+	require.True(t, errors.Is(err, ErrConfigCreated))
 }
