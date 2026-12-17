@@ -21,6 +21,10 @@ services:
       RUNWISP_WORKER_STATE_PATH: /var/lib/runwisp-worker/worker.db
     volumes:
       - runwisp-worker-data:/var/lib/runwisp-worker
+      - runwisp-worker-workspace:/workspace
+      # Add only the host paths required by your scripts, for example:
+      # - /srv/backups:/backups:rw
 
 volumes:
   runwisp-worker-data:
+  runwisp-worker-workspace:
