@@ -39,7 +39,9 @@ chmod 600 worker.yaml
 ```
 
 Set the Controller URL, Worker ID, credential, concurrency, and state database
-path in `worker.yaml`. Do not commit a real credential.
+path in `worker.yaml`. For a self-signed HTTPS Controller, copy its public PEM
+certificate to the Worker host and set `controller.ca_file` to that file. Never
+copy the Controller private key. Do not commit a real credential or private key.
 
 The standalone binary uses `./worker.yaml` by default. On first start, if the
 file is missing, it creates a template with mode `0600` and exits so you can
@@ -76,6 +78,7 @@ broad host directories.
 | `worker.id` | yes | — | Exact registered Worker ID |
 | `worker.token` | yes | — | Credential issued by the Controller |
 | `controller.url` | yes | — | Controller base URL; use `https://` in production |
+| `controller.ca_file` | no | — | PEM CA certificate used to verify a self-signed HTTPS Controller |
 | `controller.allow_insecure` | no | `false` | Explicit opt-in for trusted-network `http://` testing only |
 | `execution.concurrency` | no | `1` | Scheduled execution capacity |
 | `storage.state_path` | no | `./data/worker.db` | SQLite state database path |
