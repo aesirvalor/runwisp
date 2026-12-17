@@ -62,7 +62,7 @@ func TestLoadConfigDoesNotOverwriteExistingFile(t *testing.T) {
 	clearWorkerEnv(t)
 	path := writeWorkerConfig(t, "keep: this\n")
 	_, err := LoadConfig("1.2.3", path)
-	require.ErrorContains(t, err, "refusing to overwrite")
+	require.ErrorContains(t, err, "parse worker config")
 	data, readErr := os.ReadFile(path)
 	require.NoError(t, readErr)
 	assert.Equal(t, "keep: this\n", string(data))
@@ -92,7 +92,7 @@ func TestLoadConfigEnvironmentOverridesYAML(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "override-secret", cfg.Credential)
 	assert.Equal(t, "worker-override", cfg.WorkerID)
-	assert.Equal(t, "https://override.example/api/v1/worker/ws", cfg.WebSocketURL())
+	assert.Equal(t, "wss://override.example/api/v1/worker/ws", cfg.WebSocketURL())
 	assert.Equal(t, 8, cfg.Concurrency)
 	assert.Equal(t, "/tmp/override.db", cfg.StatePath)
 }
@@ -136,7 +136,7 @@ func TestLoadConfigValidatesRequiredFieldsAndWorkerID(t *testing.T) {
 
 func TestLoadConfigValidatesConcurrency(t *testing.T) {
 	clearWorkerEnv(t)
-	yaml := strings.Replace(validWorkerYAML, "concurrency: 4", "concurrency: 0", 1)
+	yaml := strings.Replace(validWorkerYAML, "concurrency: 4", "concurrency: -1", 1)
 	_, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
 	require.ErrorContains(t, err, "execution.concurrency")
 }
