@@ -2,3 +2,4 @@
 !context
 !docker-entrypoint.sh
 !runwisp.toml
+!context/**
