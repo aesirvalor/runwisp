@@ -15,7 +15,7 @@
 #        - `@runwisp/js` SDK (waits for the `runwisp` package, which it depends on)
 #      → push packages/php to runwisp/runwisp-php for Packagist (runwisp/runwisp),
 #        with the PHP_SPLIT_DEPLOY_KEY secret (a write deploy key on that repo).
-#      → build and push the runwisp/runwisp Docker image (alpine + debian,
+#      → build and push the runwisp/runwisp and runwisp/worker Docker images (alpine + debian,
 #        linux/amd64 + linux/arm64) to Docker Hub, from the same release tarballs.
 #      → regenerate the Homebrew formula in runwisp/homebrew-tap (stable only).
 #      → rebuild the apt/dnf repository at pkg.runwisp.com (stable only).
