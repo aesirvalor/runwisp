@@ -6,11 +6,14 @@ package worker
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -48,6 +51,14 @@ func Connect(ctx context.Context, cfg Config) (*Connection, error) {
 func connect(ctx context.Context, cfg Config, httpClient *http.Client) (*Connection, error) {
 	if cfg.ControllerURL == nil || cfg.Credential == "" || !validWorkerID(cfg.WorkerID) {
 		return nil, fmt.Errorf("worker connection requires a valid worker ID, controller URL, and credential")
+	}
+
+	if httpClient == nil {
+		var err error
+		httpClient, err = controllerHTTPClient(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("configure controller TLS: %w", err)
+		}
 	}
 
 	dialCtx, cancelDial := context.WithTimeout(ctx, handshakeTimeout)
@@ -206,4 +217,33 @@ func newBootID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(bootIDBytes), nil
+}
+
+
+// controllerHTTPClient builds an HTTP client that verifies the Controller
+// certificate using the system roots and, when configured, an additional CA.
+func controllerHTTPClient(cfg Config) (*http.Client, error) {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("default HTTP transport has unexpected type %T", http.DefaultTransport)
+	}
+	transport = transport.Clone()
+	if cfg.ControllerURL != nil && cfg.ControllerURL.Scheme == "https" && cfg.CAFile != "" {
+		pem, err := os.ReadFile(filepath.Clean(cfg.CAFile))
+		if err != nil {
+			return nil, fmt.Errorf("read controller CA file %q: %w", cfg.CAFile, err)
+		}
+		roots, err := x509.SystemCertPool()
+		if err != nil || roots == nil {
+			roots = x509.NewCertPool()
+		}
+		if !roots.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("controller CA file %q contains no valid PEM certificates", cfg.CAFile)
+		}
+		transport.TLSClientConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			RootCAs:    roots,
+		}
+	}
+	return &http.Client{Transport: transport}, nil
 }
