@@ -172,16 +172,22 @@
             <div class="flex items-start gap-2">
                 <KeyRound size={18} class="mt-0.5 shrink-0 text-warning" />
                 <div class="min-w-0 flex-1">
-                    <h2 class="font-semibold text-on-surface">Worker registered — save this token now</h2>
+                    <h2 class="font-semibold text-on-surface">
+                        Worker registered — save this token now
+                    </h2>
                     <p class="mt-1 text-sm text-on-surface-muted">
-                        This credential is shown only once. The Controller stores only its hash,
-                        so it cannot be retrieved later.
+                        This credential is shown only once. The Controller stores only its hash, so
+                        it cannot be retrieved later.
                     </p>
                 </div>
             </div>
             <p class="mt-3 text-xs text-on-surface-faint">Worker ID</p>
             <p class="font-mono text-sm text-on-surface">{createdCredential.workerId}</p>
-            <code class="mt-3 block overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-all text-on-surface">{createdCredential.token}</code>
+            <code
+                class="mt-3 block overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-all text-on-surface"
+            >
+                {createdCredential.token}
+            </code>
             <div class="mt-3 flex flex-wrap items-center gap-3">
                 <button
                     type="button"

@@ -176,10 +176,17 @@ func TestLoadConfigReturnsConfigCreatedSentinel(t *testing.T) {
 	require.True(t, errors.Is(err, ErrConfigCreated))
 }
 
-
 func TestLoadConfigAllowsEmptyControllerCAFile(t *testing.T) {
 	clearWorkerEnv(t)
-	cfg, err := LoadConfig("1.2.3", writeWorkerConfig(t, validWorkerYAML))
+
+	yaml := strings.Replace(
+		validWorkerYAML,
+		`ca_file: "/etc/runwisp/controller-ca.crt"`,
+		`ca_file: ""`,
+		1,
+	)
+
+	cfg, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
 	require.NoError(t, err)
 	assert.Empty(t, cfg.CAFile)
 }
