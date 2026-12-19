@@ -45,7 +45,6 @@ type daemonServices struct {
 	Tasks            *runtime.TaskRegistry
 	Scheduler        *runtime.Scheduler
 	RetentionCleaner *runtime.RetentionCleaner
-	WorkerExecutionRetentionCleaner *runtime.WorkerExecutionRetentionCleaner
 	SoftDeletePurger *runtime.SoftDeletePurger
 	MemoryReclaimer  *runtime.MemoryReclaimer
 	DebugServer      *debugServer
@@ -107,9 +106,34 @@ func initDaemonServices(ctx context.Context, cfg *daemonConfig, db *storage.SQLi
 	usage := procstat.New()
 	apps := apphost.New()
 	apps.ForwardSkippedFirings(eventBus)
-	exec := initExecutor(cfg.Config, eventBus, f.LogDir(), cfg.Fingerprint, usage, apps)
+
+	var workerExecutionRetentionCleaner *runtime.WorkerExecutionRetentionCleaner
+	var internalHandler func(context.Context, string, *model.Task, *model.Run) error
+	if mode == modeStandalone {
+		workerExecutionRetentionCleaner = runtime.NewWorkerExecutionRetentionCleaner(db)
+		// Startup cleanup is the catch-up safety net if the monthly scheduled
+		// housekeeping run was missed while the Controller was stopped.
+		if err := workerExecutionRetentionCleaner.Clean(ctx); err != nil {
+			addWarning("Worker execution retention catch-up failed: %v", err)
+		}
+		internalHandler = func(ctx context.Context, name string, _ *model.Task, _ *model.Run) error {
+			if name != "worker-execution-retention" {
+				return fmt.Errorf("unknown internal task handler %q", name)
+			}
+			return workerExecutionRetentionCleaner.Clean(ctx)
+		}
+	}
+	exec := initExecutor(cfg.Config, eventBus, f.LogDir(), cfg.Fingerprint, usage, apps, internalHandler)
 
 	taskManager, tasksMap := initTaskManager(cfg, db, exec, eventBus)
+	if mode == modeStandalone {
+		if _, exists := tasksMap[runtime.WorkerHousekeepingTaskName]; exists {
+			return nil, fmt.Errorf("task name %q is reserved for RunWisp housekeeping", runtime.WorkerHousekeepingTaskName)
+		}
+		housekeeping := runtime.NewWorkerHousekeepingTask()
+		tasksMap[housekeeping.Name] = housekeeping
+		taskManager.UpsertTask(housekeeping)
+	}
 	apps.ControlServices(taskManager)
 	// Single guarded owner of the live task set. Boot-only helpers below still
 	// read the bare tasksMap (no reload can race them yet); long-lived readers
@@ -145,9 +169,6 @@ func initDaemonServices(ctx context.Context, cfg *daemonConfig, db *storage.SQLi
 	launchCtx, serviceLaunchCancel := context.WithCancel(ctx)
 
 	retentionCleaner := initRetentionCleaner(cfg, db, tasks, f.LogDir(), eventBus)
-	workerExecutionRetentionCleaner := runtime.NewWorkerExecutionRetentionCleaner(db)
-	workerExecutionRetentionCleaner.Start()
-
 	softDeletePurger := runtime.NewSoftDeletePurger(db, f.LogDir())
 	softDeletePurger.Start()
 
@@ -177,7 +198,6 @@ func initDaemonServices(ctx context.Context, cfg *daemonConfig, db *storage.SQLi
 		Tasks:               tasks,
 		Scheduler:           boot.scheduler,
 		RetentionCleaner:    retentionCleaner,
-		WorkerExecutionRetentionCleaner: workerExecutionRetentionCleaner,
 		SoftDeletePurger:    softDeletePurger,
 		MemoryReclaimer:     memoryReclaimer,
 		DebugServer:         debugSrv,
@@ -305,8 +325,13 @@ func runMissedTickCatchUp(tasksMap map[string]*model.Task, taskManager runtime.T
 // initExecutor builds the routing executor. sampler may be nil (one-shot CLI
 // runs, which display no resource usage).
 // sdk serves sdk units; nil where no app can connect (`runwisp run`).
-func initExecutor(cfg *config.Config, eventBus *events.Bus, logDir, fingerprint string, sampler *procstat.Sampler, sdk executor.Backend) *executor.RoutingExecutor {
+func initExecutor(cfg *config.Config, eventBus *events.Bus, logDir, fingerprint string, sampler *procstat.Sampler, sdk executor.Backend, internalHandler ...func(context.Context, string, *model.Task, *model.Run) error) *executor.RoutingExecutor {
+	var handler func(context.Context, string, *model.Task, *model.Run) error
+	if len(internalHandler) > 0 {
+		handler = internalHandler[0]
+	}
 	return executor.New(executor.Options{
+		InternalHandler:        handler,
 		LogDir:                 logDir,
 		EventBus:               eventBus,
 		StationDispatchEnabled: cfg.Daemon.AllowStationDispatch,
