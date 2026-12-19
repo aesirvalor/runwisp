@@ -113,6 +113,9 @@ type RoutingExecutor struct {
 }
 
 type Options struct {
+	// InternalHandler executes daemon-owned task handlers locally. It is never
+	// exposed through the peer-dispatch availability surface.
+	InternalHandler func(context.Context, string, *model.Task, *model.Run) error
 	LogDir                 string
 	EventBus               *events.Bus
 	StationDispatchEnabled bool
@@ -159,6 +162,7 @@ func New(opts Options) *RoutingExecutor {
 	backends["shell"] = &ShellBackend{}
 	backends["container"] = cmp.Or(opts.Docker, Backend(NewLazyContainerBackend()))
 	backends["compose"] = cmp.Or(opts.Compose, Backend(NewComposeBackend(opts.Fingerprint)))
+	backends["internal"] = &InternalBackend{handler: opts.InternalHandler}
 	if opts.SDK != nil {
 		backends["sdk"] = opts.SDK
 	}
