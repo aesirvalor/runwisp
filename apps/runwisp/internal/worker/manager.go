@@ -468,6 +468,9 @@ func (m *Manager) finishRunningRun(dispatch workerprotocol.WorkerExecutionDispat
 }
 
 func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, status RunStatus, message string, exitCode *int) {
+	if status != RunStatusSucceeded && message != "" {
+		m.logger.Error(fmt.Errorf("execution run %q ended with status %s: %s", dispatch.RunID, status, message))
+	}
 	finishedAt := time.Now().UTC()
 	lastSequence := int64(-1)
 	if value, ok := m.outputLocks.Load(dispatch.RunID); ok {
