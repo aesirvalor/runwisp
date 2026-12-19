@@ -89,7 +89,7 @@
     function requestCommandAccess(action: "reveal" | "create" | "edit", execution?: { id: string; name: string; cron: string; command: string; enabled: boolean }) {
         if (commandUnlocked) {
             if (action === "create") openCreateExecutionForm();
-            if (action === "edit" && pendingEditExecution) openEditExecutionForm(pendingEditExecution);
+            if (action === "edit" && execution) openEditExecutionForm(execution);
             pendingEditExecution = null;
             if (action === "reveal") commandUnlocked = true;
             return;
