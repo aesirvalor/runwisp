@@ -329,6 +329,9 @@ func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 			if output.Data != "offline-output" || output.Sequence != 0 {
 				t.Fatalf("unexpected replayed output: %+v", output)
 			}
+			if err := manager.AcknowledgeOutput(context.Background(), dispatch.RunID, output.Sequence); err != nil {
+				t.Fatalf("acknowledge live-only output after storage failure: %v", err)
+			}
 			seenOutput = true
 		case "execution:completed":
 			var completed workerprotocol.WorkerExecutionCompleted
