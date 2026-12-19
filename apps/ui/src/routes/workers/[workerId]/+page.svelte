@@ -902,7 +902,7 @@
                             </button>
                             <button
                                 type="submit"
-                                disabled={executionBusy}
+                                disabled={executionBusy || !commandUnlocked}
                                 class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {executionBusy
