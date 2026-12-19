@@ -39,6 +39,14 @@ func TestDeleteWorkerExecutionsBeforeDeletesOnlyOldTerminalRunsAndCascadesOutput
 	_, _, err = db.CreateDispatchedWorkerExecution(ctx, "worker-1", "old-active", "task-1", "backup", now.Add(-220*24*time.Hour))
 	require.NoError(t, err)
 
+	// An old execution whose completion is waiting for its final output
+	// sequence is not terminal and must not be removed.
+	_, _, err = db.CreateDispatchedWorkerExecution(ctx, "worker-1", "old-completing", "task-1", "backup", now.Add(-220*24*time.Hour))
+	require.NoError(t, err)
+	require.NoError(t, db.AcceptWorkerExecution(ctx, "worker-1", "old-completing", "task-1", now.Add(-219*24*time.Hour)))
+	require.NoError(t, db.StartWorkerExecution(ctx, "worker-1", "old-completing", "task-1", now.Add(-219*24*time.Hour)))
+	require.NoError(t, db.CompleteWorkerExecution(ctx, "worker-1", "old-completing", "task-1", "succeeded", now.Add(-219*24*time.Hour), nil, "", 2))
+
 	deleted, err := db.DeleteWorkerExecutionsBefore(ctx, now.Add(-180*24*time.Hour), 10)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
@@ -51,6 +59,9 @@ func TestDeleteWorkerExecutionsBeforeDeletesOnlyOldTerminalRunsAndCascadesOutput
 	require.NoError(t, err)
 	_, err = db.GetWorkerExecution(ctx, "worker-1", "old-active")
 	require.NoError(t, err)
+	completing, err := db.GetWorkerExecution(ctx, "worker-1", "old-completing")
+	require.NoError(t, err)
+	require.Equal(t, "completing", completing.Status)
 }
 
 func TestDeleteWorkerExecutionsBeforeRequiresBoundedLimit(t *testing.T) {
