@@ -60,7 +60,16 @@
     let logExportTo = $state("");
 
     const availableLogDates = $derived(
-        [...new Set(logExportRuns.filter((run) => run.executionName === logExportTaskName && run.lastOutputSequence >= 0).map((run) => localDateKey(run.dispatchedAt)))].sort(),
+        [
+            ...new Set(
+                logExportRuns
+                    .filter(
+                        (run) =>
+                            run.executionName === logExportTaskName && run.lastOutputSequence >= 0,
+                    )
+                    .map((run) => localDateKey(run.dispatchedAt)),
+            ),
+        ].sort(),
     );
 
     const commandPlaceholder = "#!/usr/bin/env bash\nset -euo pipefail\n";
@@ -300,13 +309,37 @@
     }
 
     async function downloadWorkerLogs() {
-        if (!workerId || !logExportTaskName || !logExportFrom || !logExportTo || logExportDownloading) return;
-        if (logExportFrom > logExportTo) { logExportError = "The start date must be on or before the end date."; return; }
+        if (
+            !workerId ||
+            !logExportTaskName ||
+            !logExportFrom ||
+            !logExportTo ||
+            logExportDownloading
+        ) {
+            return;
+        }
+        if (logExportFrom > logExportTo) {
+            logExportError = "The start date must be on or before the end date.";
+            return;
+        }
+
         logExportDownloading = true;
         logExportError = null;
         try {
-            const selectedRuns = logExportRuns.filter((run) => run.executionName === logExportTaskName).filter((run) => { const date = localDateKey(run.dispatchedAt); return date >= logExportFrom && date <= logExportTo; }).sort((a, b) => new Date(a.dispatchedAt).getTime() - new Date(b.dispatchedAt).getTime());
-            if (!selectedRuns.length) throw new Error("No logs are available in the selected date range.");
+            const selectedRuns = logExportRuns
+                .filter((run) => run.executionName === logExportTaskName)
+                .filter((run) => {
+                    const date = localDateKey(run.dispatchedAt);
+                    return date >= logExportFrom && date <= logExportTo;
+                })
+                .sort(
+                    (a, b) =>
+                        new Date(a.dispatchedAt).getTime() - new Date(b.dispatchedAt).getTime(),
+                );
+            if (selectedRuns.length === 0) {
+                throw new Error("No logs are available in the selected date range.");
+            }
+
             const sections: string[] = [];
             for (const run of selectedRuns) {
                 const output: string[] = [];
@@ -314,27 +347,75 @@
                 while (true) {
                     const page = await workersApi.getRunOutput(workerId, run.runId, afterSequence, 512);
                     const items = page.items ?? [];
-                    if (!items.length) break;
-                    for (const chunk of items) output.push("[" + formatDate(run.startedAt ?? run.dispatchedAt) + "] [" + chunk.stream.toUpperCase() + "]\n" + chunk.data);
+                    if (items.length === 0) break;
+                    for (const chunk of items) {
+                        output.push(
+                            "[" +
+                                formatDate(run.startedAt ?? run.dispatchedAt) +
+                                "] [" +
+                                chunk.stream.toUpperCase() +
+                                "]\n" +
+                                chunk.data,
+                        );
+                    }
                     afterSequence = items[items.length - 1].sequence;
                     if (items.length < 512 || afterSequence >= run.lastOutputSequence) break;
                 }
-                if (output.length) sections.push("===== " + run.executionName + " | " + run.runId + " | " + formatDate(run.dispatchedAt) + " | " + run.status + " =====\n" + output.join(""));
+                if (output.length > 0) {
+                    sections.push(
+                        "===== " +
+                            run.executionName +
+                            " | " +
+                            run.runId +
+                            " | " +
+                            formatDate(run.dispatchedAt) +
+                            " | " +
+                            run.status +
+                            " =====\n" +
+                            output.join(""),
+                    );
+                }
             }
-            if (!sections.length) throw new Error("No output logs were found in the selected date range.");
-            const blob = new Blob([sections.join("\n\n")], { type: "text/plain;charset=utf-8" });
+            if (sections.length === 0) {
+                throw new Error("No output logs were found in the selected date range.");
+            }
+
+            const blob = new Blob([sections.join("\n\n")], {
+                type: "text/plain;charset=utf-8",
+            });
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             const now = new Date();
-            const downloadDate = String(now.getDate()).padStart(2, "0") + String(now.getMonth() + 1).padStart(2, "0") + now.getFullYear();
-            const safePart = (value: string) => value.trim().replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "unknown";
+            const downloadDate =
+                String(now.getDate()).padStart(2, "0") +
+                String(now.getMonth() + 1).padStart(2, "0") +
+                now.getFullYear();
+            const safePart = (value: string) =>
+                value
+                    .trim()
+                    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+                    .replace(/^-+|-+$/g, "") || "unknown";
+
             link.href = url;
-            link.download = "log-" + safePart(workerData.data?.worker.name ?? workerId) + "-" + safePart(logExportTaskName) + "-" + downloadDate + ".log";
-            document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+            link.download =
+                "log-" +
+                safePart(workerData.data?.worker.name ?? workerId) +
+                "-" +
+                safePart(logExportTaskName) +
+                "-" +
+                downloadDate +
+                ".log";
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
             logExportOpen = false;
         } catch (error) {
-            logExportError = error instanceof Error ? error.message : "Failed to download worker logs.";
-        } finally { logExportDownloading = false; }
+            logExportError =
+                error instanceof Error ? error.message : "Failed to download worker logs.";
+        } finally {
+            logExportDownloading = false;
+        }
     }
 
     async function createCredential() {
