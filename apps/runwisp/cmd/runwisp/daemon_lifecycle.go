@@ -233,6 +233,9 @@ func gracefulShutdown(cancelStation context.CancelFunc, stationWG *sync.WaitGrou
 	// RetentionCleaner.Stop only cancels its loop's context — non-blocking,
 	// so it's safe to call outside the deadline-bounded waits below.
 	svc.RetentionCleaner.Stop()
+	if svc.WorkerExecutionRetentionCleaner != nil {
+		svc.WorkerExecutionRetentionCleaner.Stop()
+	}
 	if svc.SoftDeletePurger != nil {
 		svc.SoftDeletePurger.Stop()
 	}
