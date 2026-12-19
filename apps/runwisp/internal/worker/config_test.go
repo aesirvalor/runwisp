@@ -156,6 +156,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 	clearWorkerEnv(t)
 	yaml := strings.Replace(validWorkerYAML, "concurrency: 4", "concurrency: 0", 1)
 	yaml = strings.Replace(yaml, "/var/lib/runwisp-worker/state.db", "", 1)
+	yaml = strings.Replace(yaml, `directory: "/var/log/runwisp-worker"`, `directory: ""`, 1)
+	yaml = strings.Replace(yaml, `level: "WARN"`, `level: ""`, 1)
 	cfg, err := LoadConfig("", writeWorkerConfig(t, yaml))
 	require.NoError(t, err)
 	assert.Equal(t, defaultWorkerConcurrency, cfg.Concurrency)
