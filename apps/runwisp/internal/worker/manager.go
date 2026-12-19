@@ -335,7 +335,17 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 	_ = stderrWriter.Close()
 	defer stdoutReader.Close()
 	defer stderrReader.Close()
-	defer m.outputLocks.Delete(dispatch.RunID)
+	defer func() {
+		if value, ok := m.outputLocks.Load(dispatch.RunID); ok {
+			state := value.(*outputState)
+			state.mu.Lock()
+			degraded := state.degraded
+			state.mu.Unlock()
+			if !degraded {
+				m.outputLocks.Delete(dispatch.RunID)
+			}
+		}
+	}()
 
 
 	outputErrors := make(chan error, 2)
