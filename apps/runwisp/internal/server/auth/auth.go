@@ -382,6 +382,18 @@ var ErrInvalidPassword = errors.New("invalid password")
 // which secret answered. It has no HTTP-layer concerns (cookies, status codes)
 // so the caller — a huma handler in the parent server package — can decide how
 // to deliver the token.
+// VerifyPassword consumes a single-use CHAP challenge and verifies only the
+// operator password. Unlike Login, it never issues or refreshes a session.
+func (s *Service) VerifyPassword(nonce, response string) error {
+	if !s.nonces.consume(nonce) {
+		return ErrInvalidNonce
+	}
+	if !matchesProof(response, s.password, nonce) {
+		return ErrInvalidPassword
+	}
+	return nil
+}
+
 func (s *Service) Login(nonce, response string) (token string, readOnly bool, err error) {
 	if !s.nonces.consume(nonce) {
 		return "", false, ErrInvalidNonce
