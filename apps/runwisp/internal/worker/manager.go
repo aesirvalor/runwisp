@@ -101,7 +101,16 @@ func (m *Manager) ActiveCount() int {
 func (m *Manager) Inventory(ctx context.Context) ([]workerprotocol.WorkerExecutionRef, error) {
 	runs, err := m.store.ListActiveRuns(ctx)
 	if err != nil {
-		return nil, err
+		m.logger.Error(fmt.Errorf("read durable execution inventory; using active in-memory runs: %w", err))
+		m.mu.Lock()
+		refs := make([]workerprotocol.WorkerExecutionRef, 0, len(m.active))
+		for runID := range m.active {
+			refs = append(refs, workerprotocol.WorkerExecutionRef{
+				ExecutionID: runID, Status: string(RunStatusRunning),
+			})
+		}
+		m.mu.Unlock()
+		return refs, nil
 	}
 	refs := make([]workerprotocol.WorkerExecutionRef, 0, len(runs))
 	for _, run := range runs {
