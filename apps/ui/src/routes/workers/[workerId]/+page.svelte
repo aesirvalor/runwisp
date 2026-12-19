@@ -50,6 +50,18 @@
     let customFrom = $state("");
     let customTo = $state("");
     let applyingRunFilter = $state(false);
+    let logExportOpen = $state(false);
+    let logExportLoading = $state(false);
+    let logExportDownloading = $state(false);
+    let logExportError = $state<string | null>(null);
+    let logExportRuns = $state<WorkerRun[]>([]);
+    let logExportTaskName = $state("");
+    let logExportFrom = $state("");
+    let logExportTo = $state("");
+
+    const availableLogDates = $derived(
+        [...new Set(logExportRuns.filter((run) => run.executionName === logExportTaskName && run.lastOutputSequence >= 0).map((run) => localDateKey(run.dispatchedAt)))].sort(),
+    );
 
     const commandPlaceholder = "#!/usr/bin/env bash\nset -euo pipefail\n";
 
@@ -250,6 +262,79 @@
         } finally {
             loadingOlderRuns = false;
         }
+    }
+
+    function localDateKey(value: string): string {
+        const date = new Date(value);
+        return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    }
+
+    function selectLogExportTask(taskName: string) {
+        logExportTaskName = taskName;
+        const dates = [...new Set(logExportRuns.filter((run) => run.executionName === taskName && run.lastOutputSequence >= 0).map((run) => localDateKey(run.dispatchedAt)))].sort();
+        logExportFrom = dates[0] ?? "";
+        logExportTo = dates[dates.length - 1] ?? "";
+    }
+
+    async function openLogExport() {
+        if (!workerId || logExportLoading) return;
+        logExportOpen = true;
+        logExportLoading = true;
+        logExportError = null;
+        try {
+            const allRuns: WorkerRun[] = [];
+            let offset = 0;
+            while (true) {
+                const response = await workersApi.getRuns(workerId, 100, offset);
+                allRuns.push(...(response.items ?? []));
+                if (response.nextOffset === null || response.nextOffset === undefined) break;
+                offset = response.nextOffset;
+            }
+            logExportRuns = allRuns.filter((run) => run.lastOutputSequence >= 0);
+            const names = [...new Set(logExportRuns.map((run) => run.executionName))].sort();
+            if (names.length) selectLogExportTask(names[0]);
+            else { logExportTaskName = ""; logExportFrom = ""; logExportTo = ""; }
+        } catch (error) {
+            logExportError = error instanceof Error ? error.message : "Failed to load available logs.";
+        } finally { logExportLoading = false; }
+    }
+
+    async function downloadWorkerLogs() {
+        if (!workerId || !logExportTaskName || !logExportFrom || !logExportTo || logExportDownloading) return;
+        if (logExportFrom > logExportTo) { logExportError = "The start date must be on or before the end date."; return; }
+        logExportDownloading = true;
+        logExportError = null;
+        try {
+            const selectedRuns = logExportRuns.filter((run) => run.executionName === logExportTaskName).filter((run) => { const date = localDateKey(run.dispatchedAt); return date >= logExportFrom && date <= logExportTo; }).sort((a, b) => new Date(a.dispatchedAt).getTime() - new Date(b.dispatchedAt).getTime());
+            if (!selectedRuns.length) throw new Error("No logs are available in the selected date range.");
+            const sections: string[] = [];
+            for (const run of selectedRuns) {
+                const output: string[] = [];
+                let afterSequence = -1;
+                while (true) {
+                    const page = await workersApi.getRunOutput(workerId, run.runId, afterSequence, 512);
+                    const items = page.items ?? [];
+                    if (!items.length) break;
+                    for (const chunk of items) output.push("[" + formatDate(run.startedAt ?? run.dispatchedAt) + "] [" + chunk.stream.toUpperCase() + "]\n" + chunk.data);
+                    afterSequence = items[items.length - 1].sequence;
+                    if (items.length < 512 || afterSequence >= run.lastOutputSequence) break;
+                }
+                if (output.length) sections.push("===== " + run.executionName + " | " + run.runId + " | " + formatDate(run.dispatchedAt) + " | " + run.status + " =====\n" + output.join(""));
+            }
+            if (!sections.length) throw new Error("No output logs were found in the selected date range.");
+            const blob = new Blob([sections.join("\n\n")], { type: "text/plain;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            const now = new Date();
+            const downloadDate = String(now.getDate()).padStart(2, "0") + String(now.getMonth() + 1).padStart(2, "0") + now.getFullYear();
+            const safePart = (value: string) => value.trim().replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "unknown";
+            link.href = url;
+            link.download = "log-" + safePart(workerData.data?.worker.name ?? workerId) + "-" + safePart(logExportTaskName) + "-" + downloadDate + ".log";
+            document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+            logExportOpen = false;
+        } catch (error) {
+            logExportError = error instanceof Error ? error.message : "Failed to download worker logs.";
+        } finally { logExportDownloading = false; }
     }
 
     async function createCredential() {
