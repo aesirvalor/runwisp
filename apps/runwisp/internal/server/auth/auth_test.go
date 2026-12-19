@@ -120,6 +120,34 @@ func newServiceOrFail(t *testing.T, password string, trusted TrustedProxyChecker
 	return svc
 }
 
+func TestVerifyPassword_SuccessDoesNotIssueSession(t *testing.T) {
+	svc := newServiceOrFail(t, "secret", nil)
+	nonce, err := svc.IssueChallenge()
+	require.NoError(t, err)
+
+	err = svc.VerifyPassword(nonce, computeChallenge("secret", nonce))
+	require.NoError(t, err)
+	assert.False(t, validToken(svc, svc.IssueToken(-time.Second)))
+	err = svc.VerifyPassword(nonce, computeChallenge("secret", nonce))
+	assert.ErrorIs(t, err, ErrInvalidNonce, "challenge must be single-use")
+}
+
+func TestVerifyPassword_RejectsWrongPasswordAndViewerPassword(t *testing.T) {
+	svc := newServiceOrFail(t, "secret", nil)
+	svc.SetViewerPassword("viewer-secret")
+
+	for _, password := range []string{"wrong", "viewer-secret"} {
+		nonce, err := svc.IssueChallenge()
+		require.NoError(t, err)
+		assert.ErrorIs(t, svc.VerifyPassword(nonce, computeChallenge(password, nonce)), ErrInvalidPassword)
+	}
+}
+
+func TestVerifyPassword_RejectsInvalidNonce(t *testing.T) {
+	svc := newServiceOrFail(t, "secret", nil)
+	assert.ErrorIs(t, svc.VerifyPassword("invalid", "anything"), ErrInvalidNonce)
+}
+
 func TestLogin_Success(t *testing.T) {
 	svc := newServiceOrFail(t, "secret", nil)
 
