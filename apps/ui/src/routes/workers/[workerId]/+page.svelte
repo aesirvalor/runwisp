@@ -358,7 +358,7 @@
             formatDate(run.dispatchedAt) +
             " | " +
             run.status +
-            " =====\\n" +
+            " =====" +
             output.join("")
         );
     }
