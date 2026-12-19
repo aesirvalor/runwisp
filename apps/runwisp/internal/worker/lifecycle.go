@@ -6,7 +6,6 @@ package worker
 import (
 	"context"
 	"fmt"
-	"log"
 	"math/rand"
 	"time"
 
@@ -25,6 +24,16 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 	if cfg.ControllerURL == nil || cfg.Credential == "" || !validWorkerID(cfg.WorkerID) {
 		return fmt.Errorf("worker lifecycle requires a valid worker ID, controller URL, and credential")
 	}
+	logger, logErr := NewWorkerLogger(cfg.LogDirectory, cfg.LogLevel)
+	if logger == nil {
+		return fmt.Errorf("initialize worker diagnostic logger: %w", logErr)
+	}
+	defer logger.Close()
+	if logErr != nil {
+		logger.Error(fmt.Errorf("initialize worker diagnostic logger; using stderr fallback: %w", logErr))
+	}
+	logger.Info(fmt.Sprintf("worker starting workerId=%s", cfg.WorkerID))
+
 	cfg, store, err := initializeWorker(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("initialize worker state: %w", err)
@@ -44,11 +53,11 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 	if inventory == nil {
 		inventory = manager.InventorySnapshot
 	}
-	return runWith(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
+	return runWithLogger(ctx, cfg, inventory, Connect, func(ctx context.Context, conn *Connection, inventory InventoryFunc) error {
 		conn.RunStore = store
 		conn.Manager = manager
 		return conn.Run(ctx, inventory)
-	}, waitReconnect)
+	}, waitReconnect, logger)
 }
 
 type connectFunc func(context.Context, Config) (*Connection, error)
@@ -62,6 +71,18 @@ func runWith(
 	connect connectFunc,
 	runSession sessionFunc,
 	wait reconnectWaitFunc,
+) error {
+	return runWithLogger(ctx, cfg, inventory, connect, runSession, wait, nil)
+}
+
+func runWithLogger(
+	ctx context.Context,
+	cfg Config,
+	inventory InventoryFunc,
+	connect connectFunc,
+	runSession sessionFunc,
+	wait reconnectWaitFunc,
+	logger *WorkerLogger,
 ) error {
 	if inventory == nil {
 		inventory = func() []workerprotocol.WorkerExecutionRef {
@@ -79,8 +100,13 @@ func runWith(
 		connectedAt := time.Time{}
 		if err == nil {
 			connectedAt = time.Now()
+			if logger != nil {
+				logger.Info(fmt.Sprintf("connected to controller workerId=%s sessionId=%s", cfg.WorkerID, conn.Welcome.SessionID))
+			}
 			err = runSession(ctx, conn, inventory)
 			_ = conn.Close()
+		} else if logger != nil {
+			logger.Error(fmt.Errorf("controller connection failed: %w", err))
 		}
 
 		if ctx.Err() != nil {
@@ -98,9 +124,11 @@ func runWith(
 		}
 
 		if err != nil {
-			log.Printf("worker controller session ended: %v", err)
-		} else {
-			log.Printf("worker controller session ended")
+			if logger != nil {
+				logger.Error(fmt.Errorf("worker controller session ended: %w", err))
+			}
+		} else if logger != nil {
+			logger.Warn("worker controller session ended without an error")
 		}
 
 		// A session that stayed healthy for a while earns a fresh backoff
