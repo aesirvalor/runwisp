@@ -66,7 +66,6 @@
         };
     });
 
-
     async function loadWorkerOverview() {
         try {
             const workers = await workersApi.getAll();

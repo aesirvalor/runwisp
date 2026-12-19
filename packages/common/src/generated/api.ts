@@ -2483,6 +2483,8 @@ export interface components {
             id: string;
             name: string;
             /** Format: date-time */
+            nextRunAt?: string;
+            /** Format: date-time */
             updatedAt: string;
             workerId: string;
         };

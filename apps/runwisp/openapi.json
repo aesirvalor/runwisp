@@ -3044,6 +3044,10 @@
           "name": {
             "type": "string"
           },
+          "nextRunAt": {
+            "format": "date-time",
+            "type": "string"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"

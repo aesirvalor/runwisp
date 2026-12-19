@@ -129,7 +129,9 @@
     );
     let runningNow = $derived(sortRunsByStartDesc(runningRuns).slice(0, 10));
     let upcomingTasks = $derived(
-        schedulingActive ? filterTaskOverviews(taskOverviews, "", "scheduled", "next_run").slice(0, 10) : [],
+        schedulingActive
+            ? filterTaskOverviews(taskOverviews, "", "scheduled", "next_run").slice(0, 10)
+            : [],
     );
     // Recent activity is for finished work; running runs have their own
     // "Running now" pane. Pending runs are excluded too: a scheduled run is
@@ -138,23 +140,65 @@
         sortRunsByStartDesc(recentRuns.filter((run: Run) => run.status === "ended")),
     );
     let recentActivity = $derived(completedRuns.slice(0, RECENT_ACTIVITY_LIMIT));
-    const workerSort = (a: { controllerName: string; controllerId: string }, b: { controllerName: string; controllerId: string }) =>
-        a.controllerName.localeCompare(b.controllerName) || a.controllerId.localeCompare(b.controllerId);
+    const workerSort = (
+        a: { controllerName: string; controllerId: string },
+        b: { controllerName: string; controllerId: string },
+    ) =>
+        a.controllerName.localeCompare(b.controllerName) ||
+        a.controllerId.localeCompare(b.controllerId);
     let workerRunning = $derived(
-        workerOverview.runs.filter((run) => ["dispatched", "accepted", "running"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - runningNow.length)),
+        workerOverview.runs
+            .filter((run) => ["dispatched", "accepted", "running"].includes(run.status))
+            .sort(workerSort)
+            .slice(0, Math.max(0, 10 - runningNow.length)),
     );
     let workerAttention = $derived(
-        workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "timed_out"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - attentionTasks.length)),
+        workerOverview.runs
+            .filter((run) =>
+                ["failed", "interrupted", "rejected", "timed_out"].includes(run.status),
+            )
+            .sort(workerSort)
+            .slice(0, Math.max(0, 10 - attentionTasks.length)),
     );
     let workerRecent = $derived(
-        workerOverview.runs.filter((run) => ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status))
-            .sort((a, b) => workerSort(a, b) || (b.finishedAt ?? b.dispatchedAt).localeCompare(a.finishedAt ?? a.dispatchedAt)).slice(0, 10),
+        workerOverview.runs
+            .filter((run) =>
+                [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "timed_out",
+                    "interrupted",
+                    "rejected",
+                ].includes(run.status),
+            )
+            .sort(
+                (a, b) =>
+                    workerSort(a, b) ||
+                    (b.finishedAt ?? b.dispatchedAt).localeCompare(a.finishedAt ?? a.dispatchedAt),
+            )
+            .slice(0, 10),
     );
     let workerUpcoming = $derived(
-        workerOverview.schedules.slice().sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt)).slice(0, Math.max(0, 10 - upcomingTasks.length)),
+        workerOverview.schedules
+            .slice()
+            .sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt))
+            .slice(0, Math.max(0, 10 - upcomingTasks.length)),
     );
     let workerFinishedSevenHours = $derived(
-        workerOverview.runs.filter((run) => ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status) && run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
+        workerOverview.runs.filter(
+            (run) =>
+                [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "timed_out",
+                    "interrupted",
+                    "rejected",
+                ].includes(run.status) &&
+                run.finishedAt &&
+                new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000,
+        ).length,
     );
 </script>
 
@@ -166,7 +210,12 @@
          its neighbour (the triage lists cast their own). -->
     <div class="grid grid-cols-1 gap-5 *:grid xl:grid-cols-[minmax(0,1fr)_320px]">
         <div class="lift relative rounded-[3px]">
-            <OverviewHero tasks={taskOverviews} {totalRuns} {activity} workerFinishedCount={workerFinishedSevenHours} />
+            <OverviewHero
+                tasks={taskOverviews}
+                {totalRuns}
+                {activity}
+                workerFinishedCount={workerFinishedSevenHours}
+            />
         </div>
 
         <div class="xl:col-start-1 xl:row-start-2">
@@ -193,7 +242,7 @@
             <RecentActivityPanel
                 {recentActivity}
                 {workerRecent}
-                onWorkerRunClick={onWorkerRunClick}
+                {onWorkerRunClick}
                 now={ticker.now}
                 {onRunClick}
                 {onViewAllRuns}

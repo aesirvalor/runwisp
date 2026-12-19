@@ -89,7 +89,11 @@
      that casts its lift (theme.css `lift`), so none shadows its neighbour. -->
 <div class="grid grid-cols-1 gap-5 md:grid-cols-3 md:grid-rows-1">
     <div class="lift relative grid rounded-[3px]">
-        <Card padding="none" class="flex h-[34rem] flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
+        <Card
+            padding="none"
+            class="flex h-[30rem] flex-col"
+            bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4"
+        >
             {@render cardHeader(
                 "Needs attention",
                 attentionTasks.length + workerAttention.length,
@@ -99,7 +103,9 @@
             {#if attentionTasks.length === 0 && workerAttention.length === 0}
                 {@render emptyNote(ShieldCheck, "Nothing waiting for triage", true)}
             {:else}
-                <div class="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
+                <div
+                    class="mt-4 min-h-0 flex-1 [scrollbar-gutter:stable] space-y-2 overflow-y-auto pr-1"
+                >
                     {#each attentionTasks as task (task.task.name)}
                         {@const statusConfig =
                             task.lastStatus && RUN_STATUS_CONFIG[task.lastStatus]}
@@ -149,14 +155,30 @@
                         </TaskCard>
                     {/each}
                     {#each workerAttention as run (run.workerId + run.runId)}
-                        <TaskCard accent="danger" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
+                        <TaskCard
+                            accent="danger"
+                            onclick={() => onWorkerRunClick(run.workerId, run.runId)}
+                        >
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName}</p>
-                                    <p class="truncate text-xs text-on-surface-muted">{run.executionName}</p>
-                                    <p class="mt-1 text-xs text-on-surface-muted">{run.status.replaceAll("_", " ")} · {new Date(run.finishedAt ?? run.dispatchedAt).toLocaleString()}</p>
+                                    <p
+                                        class="truncate font-mono text-sm font-medium text-on-surface"
+                                    >
+                                        {run.workerName}
+                                    </p>
+                                    <p class="truncate text-xs text-on-surface-muted">
+                                        {run.executionName}
+                                    </p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">
+                                        {run.status.replaceAll("_", " ")} · {new Date(
+                                            run.finishedAt ?? run.dispatchedAt,
+                                        ).toLocaleString()}
+                                    </p>
                                 </div>
-                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-danger" />
+                                <ArrowRight
+                                    size={14}
+                                    class="shrink-0 text-on-surface-faint group-hover:text-danger"
+                                />
                             </div>
                         </TaskCard>
                     {/each}
@@ -166,7 +188,11 @@
     </div>
 
     <div class="lift relative grid rounded-[3px]">
-        <Card padding="none" class="flex h-[34rem] flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
+        <Card
+            padding="none"
+            class="flex h-[30rem] flex-col"
+            bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4"
+        >
             {@render cardHeader(
                 "Running now",
                 runningNow.length + workerRunning.length,
@@ -176,7 +202,9 @@
             {#if runningNow.length === 0 && workerRunning.length === 0}
                 {@render emptyNote(Activity, "Nothing is running", false)}
             {:else}
-                <div class="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
+                <div
+                    class="mt-4 min-h-0 flex-1 [scrollbar-gutter:stable] space-y-2 overflow-y-auto pr-1"
+                >
                     {#each runningNow as run (run.id)}
                         {@const suffix = instanceSuffix(
                             run.instanceIndex,
@@ -213,14 +241,30 @@
                         </TaskCard>
                     {/each}
                     {#each workerRunning as run (run.workerId + run.runId)}
-                        <TaskCard accent="wisp" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
+                        <TaskCard
+                            accent="wisp"
+                            onclick={() => onWorkerRunClick(run.workerId, run.runId)}
+                        >
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}:</p>
-                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
-                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(run.startedAt ?? run.dispatchedAt).toLocaleString()}</p>
+                                    <p class="truncate text-xs text-on-surface-muted">
+                                        {run.controllerName}:
+                                    </p>
+                                    <p
+                                        class="truncate font-mono text-sm font-medium text-on-surface"
+                                    >
+                                        {run.workerName} - {run.executionName}
+                                    </p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">
+                                        {new Date(
+                                            run.startedAt ?? run.dispatchedAt,
+                                        ).toLocaleString()}
+                                    </p>
                                 </div>
-                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-primary" />
+                                <ArrowRight
+                                    size={14}
+                                    class="shrink-0 text-on-surface-faint group-hover:text-primary"
+                                />
                             </div>
                         </TaskCard>
                     {/each}
@@ -232,7 +276,7 @@
     <div class="lift relative grid rounded-[3px]">
         <Card
             padding="none"
-            class="flex flex-col"
+            class="flex h-[30rem] flex-col"
             bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4"
         >
             {@render cardHeader("Up next", upcomingTasks.length + workerUpcoming.length, "info")}
@@ -246,7 +290,7 @@
                      long schedule from stretching the whole row of cards. It reaches
                  past the rows by their bevel's shadow, so it doesn't clip it. -->
                 <div
-                    class="mt-3 -mr-3 -mb-2 -ml-1 max-h-[27.75rem] min-h-0 flex-1 [scrollbar-gutter:stable] space-y-2 overflow-y-auto pt-1 pr-1 pb-2 pl-1"
+                    class="mt-3 min-h-0 flex-1 [scrollbar-gutter:stable] space-y-2 overflow-y-auto pr-1"
                 >
                     {#each upcomingTasks as task (task.task.name)}
                         <TaskCard accent="aurora" onclick={() => onTaskClick(task.task.name)}>
@@ -290,14 +334,28 @@
                         </TaskCard>
                     {/each}
                     {#each workerUpcoming as item (item.workerId + item.executionId)}
-                        <TaskCard accent="aurora" onclick={() => onWorkerRunClick(item.workerId, "")}>
+                        <TaskCard
+                            accent="aurora"
+                            onclick={() => onWorkerRunClick(item.workerId, "")}
+                        >
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{item.workerName}</p>
-                                    <p class="truncate text-xs text-on-surface-muted">{item.executionName}</p>
-                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(item.nextRunAt).toLocaleString()}</p>
+                                    <p
+                                        class="truncate font-mono text-sm font-medium text-on-surface"
+                                    >
+                                        {item.workerName}
+                                    </p>
+                                    <p class="truncate text-xs text-on-surface-muted">
+                                        {item.executionName}
+                                    </p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">
+                                        {new Date(item.nextRunAt).toLocaleString()}
+                                    </p>
                                 </div>
-                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-info" />
+                                <ArrowRight
+                                    size={14}
+                                    class="shrink-0 text-on-surface-faint group-hover:text-info"
+                                />
                             </div>
                         </TaskCard>
                     {/each}
