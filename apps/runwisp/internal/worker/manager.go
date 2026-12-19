@@ -127,12 +127,14 @@ func (m *Manager) InventorySnapshot() []workerprotocol.WorkerExecutionRef {
 func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) error {
 	runIDs, err := m.store.ListRunsWithPendingOutput(ctx)
 	if err != nil {
-		return err
+		m.logger.Error(fmt.Errorf("list pending worker output; continuing session without replay: %w", err))
+		return nil
 	}
 	for _, runID := range runIDs {
 		chunks, err := m.store.ListPendingOutput(ctx, runID, 256)
 		if err != nil {
-			return err
+			m.logger.Error(fmt.Errorf("list pending output for run %q; continuing session without replay: %w", runID, err))
+			continue
 		}
 		for _, chunk := range chunks {
 			if err := conn.writeEnvelope(ctx, "execution:output", workerprotocol.WorkerExecutionOutput{
@@ -151,7 +153,8 @@ func (m *Manager) ReplayPendingOutput(ctx context.Context, conn *Connection) err
 func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
 	records, err := m.store.ListPendingCompletions(ctx)
 	if err != nil {
-		return fmt.Errorf("list pending worker completions: %w", err)
+		m.logger.Error(fmt.Errorf("list pending worker completions; continuing session without replay: %w", err))
+		return nil
 	}
 	for _, record := range records {
 		if err := replayRunState(ctx, conn, &record); err != nil {
@@ -169,12 +172,12 @@ func (m *Manager) AcknowledgeOutput(ctx context.Context, runID string, sequence 
 		state := value.(*outputState)
 		state.mu.Lock()
 		degraded := state.degraded
-		durableSequence := state.durableSequence
 		lastSequence := state.lastSequence
 		state.mu.Unlock()
-		if degraded && sequence > durableSequence && sequence <= lastSequence {
-			// The Controller stored this live-only chunk. There is no local
-			// outbox row to delete, so acknowledging it is intentionally a no-op.
+		if degraded && sequence <= lastSequence {
+			// SQLite is degraded, so acknowledgement cannot safely update the
+			// local outbox. Keep the session alive; durable rows remain replayable
+			// if the store becomes available again.
 			return nil
 		}
 	}
