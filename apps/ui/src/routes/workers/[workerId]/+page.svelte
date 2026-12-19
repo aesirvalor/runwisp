@@ -308,16 +308,93 @@
         } finally { logExportLoading = false; }
     }
 
-    async function downloadWorkerLogs() {
-        if (
-            !workerId ||
-            !logExportTaskName ||
-            !logExportFrom ||
-            !logExportTo ||
-            logExportDownloading
-        ) {
-            return;
+    function getSelectedLogRuns(): WorkerRun[] {
+        return logExportRuns
+            .filter((run) => run.executionName === logExportTaskName)
+            .filter((run) => {
+                const date = localDateKey(run.dispatchedAt);
+                return date >= logExportFrom && date <= logExportTo;
+            })
+            .sort(
+                (a, b) =>
+                    new Date(a.dispatchedAt).getTime() - new Date(b.dispatchedAt).getTime(),
+            );
+    }
+
+    async function collectRunLog(run: WorkerRun): Promise<string> {
+        if (!workerId) return "";
+        const output: string[] = [];
+        let afterSequence = -1;
+
+        while (afterSequence < run.lastOutputSequence) {
+            const page = await workersApi.getRunOutput(workerId, run.runId, afterSequence, 512);
+            const items = page.items ?? [];
+            if (items.length === 0) break;
+
+            for (const chunk of items) {
+                output.push(
+                    "[" +
+                        formatDate(run.startedAt ?? run.dispatchedAt) +
+                        "] [" +
+                        chunk.stream.toUpperCase() +
+                        "]\\n" +
+                        chunk.data,
+                );
+            }
+            afterSequence = items[items.length - 1].sequence;
+            if (items.length < 512) break;
         }
+
+        if (output.length === 0) return "";
+        return (
+            "===== " +
+            run.executionName +
+            " | " +
+            run.runId +
+            " | " +
+            formatDate(run.dispatchedAt) +
+            " | " +
+            run.status +
+            " =====\\n" +
+            output.join("")
+        );
+    }
+
+    function triggerLogDownload(sections: string[]) {
+        const blob = new Blob([sections.join("\\n\\n")], {
+            type: "text/plain;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        const now = new Date();
+        const downloadDate =
+            String(now.getDate()).padStart(2, "0") +
+            String(now.getMonth() + 1).padStart(2, "0") +
+            now.getFullYear();
+        const safePart = (value: string) =>
+            value
+                .trim()
+                .replace(/[^a-zA-Z0-9._-]+/g, "-")
+                .replace(/^-+|-+$/g, "") || "unknown";
+
+        link.href = url;
+        link.download =
+            "log-" +
+            safePart(workerData.data?.worker.name ?? workerId ?? "worker") +
+            "-" +
+            safePart(logExportTaskName) +
+            "-" +
+            downloadDate +
+            ".log";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    async function downloadWorkerLogs() {
+        if (logExportDownloading || !workerId) return;
+        if (!logExportTaskName || !logExportFrom || !logExportTo) return;
         if (logExportFrom > logExportTo) {
             logExportError = "The start date must be on or before the end date.";
             return;
@@ -326,89 +403,15 @@
         logExportDownloading = true;
         logExportError = null;
         try {
-            const selectedRuns = logExportRuns
-                .filter((run) => run.executionName === logExportTaskName)
-                .filter((run) => {
-                    const date = localDateKey(run.dispatchedAt);
-                    return date >= logExportFrom && date <= logExportTo;
-                })
-                .sort(
-                    (a, b) =>
-                        new Date(a.dispatchedAt).getTime() - new Date(b.dispatchedAt).getTime(),
-                );
-            if (selectedRuns.length === 0) {
+            const runs = getSelectedLogRuns();
+            if (runs.length === 0) {
                 throw new Error("No logs are available in the selected date range.");
             }
-
-            const sections: string[] = [];
-            for (const run of selectedRuns) {
-                const output: string[] = [];
-                let afterSequence = -1;
-                while (true) {
-                    const page = await workersApi.getRunOutput(workerId, run.runId, afterSequence, 512);
-                    const items = page.items ?? [];
-                    if (items.length === 0) break;
-                    for (const chunk of items) {
-                        output.push(
-                            "[" +
-                                formatDate(run.startedAt ?? run.dispatchedAt) +
-                                "] [" +
-                                chunk.stream.toUpperCase() +
-                                "]\n" +
-                                chunk.data,
-                        );
-                    }
-                    afterSequence = items[items.length - 1].sequence;
-                    if (items.length < 512 || afterSequence >= run.lastOutputSequence) break;
-                }
-                if (output.length > 0) {
-                    sections.push(
-                        "===== " +
-                            run.executionName +
-                            " | " +
-                            run.runId +
-                            " | " +
-                            formatDate(run.dispatchedAt) +
-                            " | " +
-                            run.status +
-                            " =====\n" +
-                            output.join(""),
-                    );
-                }
-            }
+            const sections = (await Promise.all(runs.map(collectRunLog))).filter(Boolean);
             if (sections.length === 0) {
                 throw new Error("No output logs were found in the selected date range.");
             }
-
-            const blob = new Blob([sections.join("\n\n")], {
-                type: "text/plain;charset=utf-8",
-            });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            const now = new Date();
-            const downloadDate =
-                String(now.getDate()).padStart(2, "0") +
-                String(now.getMonth() + 1).padStart(2, "0") +
-                now.getFullYear();
-            const safePart = (value: string) =>
-                value
-                    .trim()
-                    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-                    .replace(/^-+|-+$/g, "") || "unknown";
-
-            link.href = url;
-            link.download =
-                "log-" +
-                safePart(workerData.data?.worker.name ?? workerId) +
-                "-" +
-                safePart(logExportTaskName) +
-                "-" +
-                downloadDate +
-                ".log";
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            URL.revokeObjectURL(url);
+            triggerLogDownload(sections);
             logExportOpen = false;
         } catch (error) {
             logExportError =
@@ -1212,7 +1215,7 @@
                 <label class="block space-y-1 text-sm text-on-surface">
                     <span class="text-xs text-on-surface-muted">Task name</span>
                     <select value={logExportTaskName} onchange={(event) => selectLogExportTask(event.currentTarget.value)} class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface">
-                        {#each [...new Set(logExportRuns.map((run) => run.executionName))].sort() as taskName}
+                        {#each [...new Set(logExportRuns.map((run) => run.executionName))].sort() as taskName (taskName)}
                             <option value={taskName}>{taskName}</option>
                         {/each}
                     </select>
@@ -1220,7 +1223,7 @@
                 <div class="space-y-2">
                     <p class="text-xs text-on-surface-muted">Available dates</p>
                     <div class="flex flex-wrap gap-2">
-                        {#each availableLogDates as date}
+                        {#each availableLogDates as date (date)}
                             <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface">{date}</span>
                         {/each}
                     </div>
