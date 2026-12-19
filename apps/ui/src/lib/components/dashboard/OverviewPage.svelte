@@ -45,7 +45,7 @@
 
     const ATTENTION_LIMIT = 4;
     const RUNNING_LIMIT = 4;
-    const RECENT_ACTIVITY_LIMIT = 6;
+    const RECENT_ACTIVITY_LIMIT = 4;
 
     let {
         stats,
