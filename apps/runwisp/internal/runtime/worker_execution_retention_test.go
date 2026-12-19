@@ -12,8 +12,8 @@ import (
 )
 
 type workerRetentionRepoStub struct {
-	cutoff time.Time
-	limits []int
+	cutoff     time.Time
+	limits     []int
 	calls      int
 	countCalls int
 }

@@ -3130,6 +3130,27 @@
         ],
         "type": "object"
       },
+      "WorkerExecutionHeartbeatSSEEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "workerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workerId",
+          "runId",
+          "sentAt"
+        ],
+        "type": "object"
+      },
       "WorkerExecutionOutputChunkResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3148,6 +3169,27 @@
           "sequence",
           "stream",
           "data"
+        ],
+        "type": "object"
+      },
+      "WorkerExecutionOutputSSEEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "afterSequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "workerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workerId",
+          "runId",
+          "afterSequence"
         ],
         "type": "object"
       },
@@ -3341,6 +3383,29 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "WorkerExecutionUpdatedSSEEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "workerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workerId",
+          "runId",
+          "status"
         ],
         "type": "object"
       },
@@ -3742,6 +3807,81 @@
           }
         },
         "summary": "Check whether the caller is authenticated",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/auth/verify-password": {
+      "post": {
+        "operationId": "verifyPassword",
+        "parameters": [
+          {
+            "description": "Device token used for per-browser password-check throttling",
+            "in": "cookie",
+            "name": "runwisp_device",
+            "schema": {
+              "description": "Device token used for per-browser password-check throttling",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Verify the operator password without issuing a session",
         "tags": [
           "Auth"
         ]
@@ -4416,6 +4556,105 @@
                           "event"
                         ],
                         "title": "Event tasks.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/WorkerExecutionHeartbeatSSEEvent"
+                          },
+                          "event": {
+                            "const": "worker.execution.heartbeat",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event worker.execution.heartbeat",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/WorkerExecutionOutputSSEEvent"
+                          },
+                          "event": {
+                            "const": "worker.execution.output",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event worker.execution.output",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/WorkerExecutionUpdatedSSEEvent"
+                          },
+                          "event": {
+                            "const": "worker.execution.updated",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event worker.execution.updated",
                         "type": "object"
                       }
                     ]

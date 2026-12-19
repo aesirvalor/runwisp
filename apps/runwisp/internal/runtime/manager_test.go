@@ -2076,7 +2076,6 @@ func TestTriggerRejectsUnknownParam(t *testing.T) {
 	assert.ErrorIs(t, err, ErrInvalidParams)
 }
 
-
 func TestSystemHousekeepingTaskCannotBeRemovedOrMutated(t *testing.T) {
 	jm, _, _ := newTestManager(t)
 	task := NewWorkerHousekeepingTask()

@@ -321,16 +321,16 @@ func newReconciler(cfg *daemonConfig, svc *daemonServices, src config.Source, sn
 		return true
 	})
 	r := runtime.NewReconciler(runtime.ReconcilerDeps{
-		Source:    src,
+		Source:      src,
 		SystemTasks: systemTasks,
-		Baseline:  cfg.Config,
-		Registry:  svc.Tasks,
-		Scheduler: svc.Scheduler,
-		Manager:   svc.TaskManager,
-		DB:        svc.DB,
-		Snapshot:  snap,
-		Settings:  settings.prepare,
-		Now:       time.Now,
+		Baseline:    cfg.Config,
+		Registry:    svc.Tasks,
+		Scheduler:   svc.Scheduler,
+		Manager:     svc.TaskManager,
+		DB:          svc.DB,
+		Snapshot:    snap,
+		Settings:    settings.prepare,
+		Now:         time.Now,
 	})
 	// The `failures` policy lives on model.Task, so Reconcile() swaps it into the
 	// live registry and every run terminating afterwards is classified under the

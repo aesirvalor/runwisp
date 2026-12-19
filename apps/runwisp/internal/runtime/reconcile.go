@@ -34,14 +34,14 @@ import (
 // schedules) reconciles everything except local cron entries.
 type Reconciler struct {
 	systemTasks map[string]*model.Task
-	source    config.Source
-	registry  *TaskRegistry
-	scheduler *Scheduler
-	manager   TaskManager
-	db        storage.RunRepository
-	snapshot  *config.Snapshot
-	settings  SettingsHook
-	now       func() time.Time
+	source      config.Source
+	registry    *TaskRegistry
+	scheduler   *Scheduler
+	manager     TaskManager
+	db          storage.RunRepository
+	snapshot    *config.Snapshot
+	settings    SettingsHook
+	now         func() time.Time
 
 	mu       sync.Mutex // serialises reloads
 	baseline *config.Config
@@ -57,15 +57,15 @@ type Reconciler struct {
 // reload. Snapshot is re-pinned on success so config_stale reflects the applied
 // config. Settings may be nil.
 type ReconcilerDeps struct {
-	Source    config.Source
-	Baseline  *config.Config
-	Registry  *TaskRegistry
-	Scheduler *Scheduler
-	Manager   TaskManager
-	DB        storage.RunRepository
-	Snapshot  *config.Snapshot
-	Settings  SettingsHook
-	Now       func() time.Time
+	Source      config.Source
+	Baseline    *config.Config
+	Registry    *TaskRegistry
+	Scheduler   *Scheduler
+	Manager     TaskManager
+	DB          storage.RunRepository
+	Snapshot    *config.Snapshot
+	Settings    SettingsHook
+	Now         func() time.Time
 	SystemTasks map[string]*model.Task
 }
 
@@ -83,15 +83,15 @@ type SettingsHook func(old, updated *config.Config) (keys []string, commit func(
 func NewReconciler(deps ReconcilerDeps) *Reconciler {
 	return &Reconciler{
 		systemTasks: maps.Clone(deps.SystemTasks),
-		source:    deps.Source,
-		registry:  deps.Registry,
-		scheduler: deps.Scheduler,
-		manager:   deps.Manager,
-		db:        deps.DB,
-		snapshot:  deps.Snapshot,
-		settings:  deps.Settings,
-		now:       deps.Now,
-		baseline:  deps.Baseline,
+		source:      deps.Source,
+		registry:    deps.Registry,
+		scheduler:   deps.Scheduler,
+		manager:     deps.Manager,
+		db:          deps.DB,
+		snapshot:    deps.Snapshot,
+		settings:    deps.Settings,
+		now:         deps.Now,
+		baseline:    deps.Baseline,
 	}
 }
 

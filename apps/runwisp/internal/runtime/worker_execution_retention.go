@@ -24,12 +24,12 @@ type WorkerExecutionRetentionCounts struct {
 
 // WorkerExecutionRetentionReport summarizes one cleanup pass.
 type WorkerExecutionRetentionReport struct {
-	Before             WorkerExecutionRetentionCounts
-	After              WorkerExecutionRetentionCounts
-	DeletedExecutions  int64
-	DeletedOutputRows  int64
-	Retention          time.Duration
-	Cutoff             time.Time
+	Before            WorkerExecutionRetentionCounts
+	After             WorkerExecutionRetentionCounts
+	DeletedExecutions int64
+	DeletedOutputRows int64
+	Retention         time.Duration
+	Cutoff            time.Time
 }
 
 // String formats a concise report for the task's captured output.
@@ -95,7 +95,7 @@ func (c *WorkerExecutionRetentionCleaner) Clean(ctx context.Context) (WorkerExec
 		Before: before, After: after,
 		DeletedExecutions: deletedExecutions,
 		DeletedOutputRows: before.OutputRecords - after.OutputRecords,
-		Retention: c.retention, Cutoff: cutoff,
+		Retention:         c.retention, Cutoff: cutoff,
 	}
 	slog.Info("Worker execution retention cleanup complete",
 		"before_executions", before.Executions, "before_output_records", before.OutputRecords,

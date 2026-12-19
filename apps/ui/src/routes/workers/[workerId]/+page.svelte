@@ -92,7 +92,13 @@
     let passwordError = $state<string | null>(null);
     let passwordBusy = $state(false);
     let pendingCommandAction = $state<"reveal" | "create" | "edit" | null>(null);
-    let pendingEditExecution = $state<{ id: string; name: string; cron: string; command: string; enabled: boolean } | null>(null);
+    let pendingEditExecution = $state<{
+        id: string;
+        name: string;
+        cron: string;
+        command: string;
+        enabled: boolean;
+    } | null>(null);
     let commandUnlockTimer: ReturnType<typeof setTimeout> | undefined;
 
     function clearCommandUnlock() {
@@ -107,7 +113,10 @@
         commandUnlockTimer = setTimeout(clearCommandUnlock, 60_000);
     }
 
-    function requestCommandAccess(action: "reveal" | "create" | "edit", execution?: { id: string; name: string; cron: string; command: string; enabled: boolean }) {
+    function requestCommandAccess(
+        action: "reveal" | "create" | "edit",
+        execution?: { id: string; name: string; cron: string; command: string; enabled: boolean },
+    ) {
         if (commandUnlocked) {
             if (action === "create") openCreateExecutionForm();
             if (action === "edit" && execution) openEditExecutionForm(execution);
@@ -135,10 +144,12 @@
             const action = pendingCommandAction;
             pendingCommandAction = null;
             if (action === "create") openCreateExecutionForm();
-            if (action === "edit" && pendingEditExecution) openEditExecutionForm(pendingEditExecution);
+            if (action === "edit" && pendingEditExecution)
+                openEditExecutionForm(pendingEditExecution);
             pendingEditExecution = null;
         } catch (error) {
-            passwordError = error instanceof Error ? error.message : "Password verification failed.";
+            passwordError =
+                error instanceof Error ? error.message : "Password verification failed.";
         } finally {
             passwordBusy = false;
         }
@@ -275,12 +286,22 @@
 
     function localDateKey(value: string): string {
         const date = new Date(value);
-        return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+        return [
+            date.getFullYear(),
+            String(date.getMonth() + 1).padStart(2, "0"),
+            String(date.getDate()).padStart(2, "0"),
+        ].join("-");
     }
 
     function selectLogExportTask(taskName: string) {
         logExportTaskName = taskName;
-        const dates = [...new Set(logExportRuns.filter((run) => run.executionName === taskName && run.lastOutputSequence >= 0).map((run) => localDateKey(run.dispatchedAt)))].sort();
+        const dates = [
+            ...new Set(
+                logExportRuns
+                    .filter((run) => run.executionName === taskName && run.lastOutputSequence >= 0)
+                    .map((run) => localDateKey(run.dispatchedAt)),
+            ),
+        ].sort();
         logExportFrom = dates[0] ?? "";
         logExportTo = dates[dates.length - 1] ?? "";
     }
@@ -303,10 +324,17 @@
             const names = [...new Set(logExportRuns.map((run) => run.executionName))].sort();
             const firstName = names[0];
             if (firstName !== undefined) selectLogExportTask(firstName);
-            else { logExportTaskName = ""; logExportFrom = ""; logExportTo = ""; }
+            else {
+                logExportTaskName = "";
+                logExportFrom = "";
+                logExportTo = "";
+            }
         } catch (error) {
-            logExportError = error instanceof Error ? error.message : "Failed to load available logs.";
-        } finally { logExportLoading = false; }
+            logExportError =
+                error instanceof Error ? error.message : "Failed to load available logs.";
+        } finally {
+            logExportLoading = false;
+        }
     }
 
     function getSelectedLogRuns(): WorkerRun[] {
@@ -317,8 +345,7 @@
                 return date >= logExportFrom && date <= logExportTo;
             })
             .sort(
-                (a, b) =>
-                    new Date(a.dispatchedAt).getTime() - new Date(b.dispatchedAt).getTime(),
+                (a, b) => new Date(a.dispatchedAt).getTime() - new Date(b.dispatchedAt).getTime(),
             );
     }
 
@@ -488,7 +515,10 @@
         command: string;
         enabled: boolean;
     }) {
-        if (!commandUnlocked) { requestCommandAccess("edit", execution); return; }
+        if (!commandUnlocked) {
+            requestCommandAccess("edit", execution);
+            return;
+        }
         editingExecutionId = execution.id;
         executionForm = {
             name: execution.name,
@@ -835,7 +865,9 @@
                         >
                             Download logs
                         </button>
-                        <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                        <span
+                            class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
+                        >
                             {runHistory.length}
                         </span>
                     </div>
@@ -1070,7 +1102,11 @@
                                     class="w-full resize-y rounded-[3px] border border-outline bg-surface px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
                                     placeholder={commandPlaceholder}></textarea>
                             {:else}
-                                <p class="rounded-[3px] border border-outline bg-surface-sunken p-3 text-sm text-on-surface-muted">Command hidden. Verify your password to edit it.</p>
+                                <p
+                                    class="rounded-[3px] border border-outline bg-surface-sunken p-3 text-sm text-on-surface-muted"
+                                >
+                                    Command hidden. Verify your password to edit it.
+                                </p>
                             {/if}
                         </label>
                         <label class="flex items-center gap-2 text-sm text-on-surface">
@@ -1150,9 +1186,12 @@
                             <div class="mt-3 border-t border-outline pt-3">
                                 <p class="text-xs text-on-surface-faint">Command</p>
                                 {#if commandUnlocked}
-                                    <pre class="mt-2 overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-on-surface">{execution.command}</pre>
+                                    <pre
+                                        class="mt-2 overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-on-surface">{execution.command}</pre>
                                 {:else}
-                                    <p class="mt-2 text-sm text-on-surface-muted">Command hidden. Verify your password to view it.</p>
+                                    <p class="mt-2 text-sm text-on-surface-muted">
+                                        Command hidden. Verify your password to view it.
+                                    </p>
                                 {/if}
                             </div>
                             <div
@@ -1200,109 +1239,163 @@
         {/if}
     </AsyncDataView>
 
-{#if logExportOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <section class="w-full max-w-lg space-y-4 rounded-[3px] border border-outline bg-surface-raised p-5 shadow-card">
-            <div class="flex items-start justify-between gap-3">
-                <div>
-                    <h2 class="font-semibold text-on-surface">Download execution logs</h2>
-                    <p class="mt-1 text-sm text-on-surface-muted">Combine saved stdout and stderr logs into one file.</p>
-                </div>
-                <button type="button" onclick={() => (logExportOpen = false)} class="text-sm text-on-surface-muted hover:text-on-surface">Close</button>
-            </div>
-            {#if logExportLoading}
-                <p class="text-sm text-on-surface-muted">Loading available log dates…</p>
-            {:else if logExportRuns.length === 0}
-                <p class="rounded-[3px] bg-surface-sunken p-3 text-sm text-on-surface-muted">No saved execution logs are available for this worker.</p>
-            {:else}
-                <label class="block space-y-1 text-sm text-on-surface">
-                    <span class="text-xs text-on-surface-muted">Task name</span>
-                    <select value={logExportTaskName} onchange={(event) => selectLogExportTask(event.currentTarget.value)} class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface">
-                        {#each [...new Set(logExportRuns.map((run) => run.executionName))].sort() as taskName (taskName)}
-                            <option value={taskName}>{taskName}</option>
-                        {/each}
-                    </select>
-                </label>
-                <div class="space-y-2">
-                    <p class="text-xs text-on-surface-muted">Available dates</p>
-                    <div class="flex flex-wrap gap-2">
-                        {#each availableLogDates as date (date)}
-                            <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface">{date}</span>
-                        {/each}
+    {#if logExportOpen}
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <section
+                class="w-full max-w-lg space-y-4 rounded-[3px] border border-outline bg-surface-raised p-5 shadow-card"
+            >
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 class="font-semibold text-on-surface">Download execution logs</h2>
+                        <p class="mt-1 text-sm text-on-surface-muted">
+                            Combine saved stdout and stderr logs into one file.
+                        </p>
                     </div>
+                    <button
+                        type="button"
+                        onclick={() => (logExportOpen = false)}
+                        class="text-sm text-on-surface-muted hover:text-on-surface"
+                    >
+                        Close
+                    </button>
                 </div>
-                {#if availableLogDates.length > 0}
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <label class="block space-y-1 text-sm text-on-surface">
-                            <span class="text-xs text-on-surface-muted">From date</span>
-                            <input type="date" min={availableLogDates[0]} max={availableLogDates[availableLogDates.length - 1]} bind:value={logExportFrom} class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface" />
-                        </label>
-                        <label class="block space-y-1 text-sm text-on-surface">
-                            <span class="text-xs text-on-surface-muted">To date</span>
-                            <input type="date" min={availableLogDates[0]} max={availableLogDates[availableLogDates.length - 1]} bind:value={logExportTo} class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface" />
-                        </label>
-                    </div>
+                {#if logExportLoading}
+                    <p class="text-sm text-on-surface-muted">Loading available log dates…</p>
+                {:else if logExportRuns.length === 0}
+                    <p class="rounded-[3px] bg-surface-sunken p-3 text-sm text-on-surface-muted">
+                        No saved execution logs are available for this worker.
+                    </p>
                 {:else}
-                    <p class="text-sm text-on-surface-muted">This task has no saved output logs.</p>
+                    <label class="block space-y-1 text-sm text-on-surface">
+                        <span class="text-xs text-on-surface-muted">Task name</span>
+                        <select
+                            value={logExportTaskName}
+                            onchange={(event) => selectLogExportTask(event.currentTarget.value)}
+                            class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                        >
+                            {#each [...new Set(logExportRuns.map((run) => run.executionName))].sort() as taskName (taskName)}
+                                <option value={taskName}>{taskName}</option>
+                            {/each}
+                        </select>
+                    </label>
+                    <div class="space-y-2">
+                        <p class="text-xs text-on-surface-muted">Available dates</p>
+                        <div class="flex flex-wrap gap-2">
+                            {#each availableLogDates as date (date)}
+                                <span
+                                    class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface"
+                                >
+                                    {date}
+                                </span>
+                            {/each}
+                        </div>
+                    </div>
+                    {#if availableLogDates.length > 0}
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <label class="block space-y-1 text-sm text-on-surface">
+                                <span class="text-xs text-on-surface-muted">From date</span>
+                                <input
+                                    type="date"
+                                    min={availableLogDates[0]}
+                                    max={availableLogDates[availableLogDates.length - 1]}
+                                    bind:value={logExportFrom}
+                                    class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                                />
+                            </label>
+                            <label class="block space-y-1 text-sm text-on-surface">
+                                <span class="text-xs text-on-surface-muted">To date</span>
+                                <input
+                                    type="date"
+                                    min={availableLogDates[0]}
+                                    max={availableLogDates[availableLogDates.length - 1]}
+                                    bind:value={logExportTo}
+                                    class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                                />
+                            </label>
+                        </div>
+                    {:else}
+                        <p class="text-sm text-on-surface-muted">
+                            This task has no saved output logs.
+                        </p>
+                    {/if}
                 {/if}
-            {/if}
-            {#if logExportError}
-                <p role="alert" class="text-sm text-danger">{logExportError}</p>
-            {/if}
-            <div class="flex justify-end gap-2 border-t border-outline pt-3">
-                <button type="button" onclick={() => (logExportOpen = false)} class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface">Cancel</button>
-                <button type="button" onclick={() => void downloadWorkerLogs()} disabled={logExportLoading || logExportDownloading || logExportRuns.length === 0 || availableLogDates.length === 0 || !logExportFrom || !logExportTo} class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary disabled:cursor-not-allowed disabled:opacity-50">
-                    {logExportDownloading ? "Preparing…" : "Download"}
-                </button>
-            </div>
-        </section>
-    </div>
-{/if}
+                {#if logExportError}
+                    <p role="alert" class="text-sm text-danger">{logExportError}</p>
+                {/if}
+                <div class="flex justify-end gap-2 border-t border-outline pt-3">
+                    <button
+                        type="button"
+                        onclick={() => (logExportOpen = false)}
+                        class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onclick={() => void downloadWorkerLogs()}
+                        disabled={logExportLoading ||
+                            logExportDownloading ||
+                            logExportRuns.length === 0 ||
+                            availableLogDates.length === 0 ||
+                            !logExportFrom ||
+                            !logExportTo}
+                        class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {logExportDownloading ? "Preparing…" : "Download"}
+                    </button>
+                </div>
+            </section>
+        </div>
+    {/if}
 
-{#if passwordDialogOpen}
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <form
-            class="w-full max-w-md space-y-4 rounded-[3px] border border-outline bg-surface-raised p-5 shadow-card"
-            onsubmit={(event) => {
-                event.preventDefault();
-                void verifyCommandPassword();
-            }}
-        >
-            <h2 class="font-semibold text-on-surface">Confirm your password</h2>
-            <p class="text-sm text-on-surface-muted">
-                Enter your RunWisp account password to reveal or edit execution commands.
-                Access remains unlocked for one minute.
-            </p>
-            <input
-                type="password"
-                autocomplete="current-password"
-                bind:value={passwordValue}
-                disabled={passwordBusy}
-                class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
-                placeholder="Account password"
-            />
-            {#if passwordError}
-                <p role="alert" class="text-sm text-danger">{passwordError}</p>
-            {/if}
-            <div class="flex justify-end gap-2">
-                <button
-                    type="button"
-                    onclick={() => {
-                        passwordDialogOpen = false;
-                        passwordValue = "";
-                        pendingCommandAction = null;
-                        pendingEditExecution = null;
-                    }}
+    {#if passwordDialogOpen}
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <form
+                class="w-full max-w-md space-y-4 rounded-[3px] border border-outline bg-surface-raised p-5 shadow-card"
+                onsubmit={(event) => {
+                    event.preventDefault();
+                    void verifyCommandPassword();
+                }}
+            >
+                <h2 class="font-semibold text-on-surface">Confirm your password</h2>
+                <p class="text-sm text-on-surface-muted">
+                    Enter your RunWisp account password to reveal or edit execution commands. Access
+                    remains unlocked for one minute.
+                </p>
+                <input
+                    type="password"
+                    autocomplete="current-password"
+                    bind:value={passwordValue}
                     disabled={passwordBusy}
-                    class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface"
-                >Cancel</button>
-                <button
-                    type="submit"
-                    disabled={passwordBusy || !passwordValue}
-                    class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary disabled:opacity-50"
-                >{passwordBusy ? "Verifying…" : "Verify"}</button>
-            </div>
-        </form>
-    </div>
-{/if}
+                    class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                    placeholder="Account password"
+                />
+                {#if passwordError}
+                    <p role="alert" class="text-sm text-danger">{passwordError}</p>
+                {/if}
+                <div class="flex justify-end gap-2">
+                    <button
+                        type="button"
+                        onclick={() => {
+                            passwordDialogOpen = false;
+                            passwordValue = "";
+                            pendingCommandAction = null;
+                            pendingEditExecution = null;
+                        }}
+                        disabled={passwordBusy}
+                        class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        disabled={passwordBusy || !passwordValue}
+                        class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary disabled:opacity-50"
+                    >
+                        {passwordBusy ? "Verifying…" : "Verify"}
+                    </button>
+                </div>
+            </form>
+        </div>
+    {/if}
 </div>

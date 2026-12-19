@@ -81,6 +81,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/verify-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify the operator password without issuing a session */
+        post: operations["verifyPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/daemon": {
         parameters: {
             query?: never;
@@ -2490,11 +2507,23 @@ export interface components {
             readonly $schema?: string;
             items: components["schemas"]["WorkerExecutionDefinitionResponse"][] | null;
         };
+        WorkerExecutionHeartbeatSSEEvent: {
+            runId: string;
+            /** Format: date-time */
+            sentAt: string;
+            workerId: string;
+        };
         WorkerExecutionOutputChunkResponse: {
             data: string;
             /** Format: int64 */
             sequence: number;
             stream: string;
+        };
+        WorkerExecutionOutputSSEEvent: {
+            /** Format: int64 */
+            afterSequence: number;
+            runId: string;
+            workerId: string;
         };
         WorkerExecutionRecord: {
             executionId: string;
@@ -2565,6 +2594,12 @@ export interface components {
             items: components["schemas"]["WorkerExecutionRunResponse"][] | null;
             /** Format: int64 */
             nextOffset?: number;
+        };
+        WorkerExecutionUpdatedSSEEvent: {
+            error?: string;
+            runId: string;
+            status: string;
+            workerId: string;
         };
         WorkerResponse: {
             /**
@@ -2798,6 +2833,67 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    verifyPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /** @description Device token used for per-browser password-check throttling */
+                runwisp_device?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3114,6 +3210,39 @@ export interface operations {
                          * @constant
                          */
                         event: "tasks.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["WorkerExecutionHeartbeatSSEEvent"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "worker.execution.heartbeat";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["WorkerExecutionOutputSSEEvent"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "worker.execution.output";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["WorkerExecutionUpdatedSSEEvent"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "worker.execution.updated";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */

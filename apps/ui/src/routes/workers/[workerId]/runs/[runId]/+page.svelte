@@ -394,7 +394,6 @@
                     </div>
                 {/if}
             </section>
-            \n
         {/if}
     </AsyncDataView>
 </div>
