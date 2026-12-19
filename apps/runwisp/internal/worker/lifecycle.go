@@ -46,7 +46,7 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 	defer manager.Close()
 	defer func() {
 		if err := store.Close(); err != nil {
-			log.Printf("close worker state database: %v", err)
+			logger.Error(fmt.Errorf("close worker state database: %w", err))
 		}
 	}()
 
