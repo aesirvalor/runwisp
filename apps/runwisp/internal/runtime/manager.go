@@ -268,6 +268,9 @@ func (m *defaultTaskManager) MutateTask(taskName string, mutate func(*model.Task
 	if !exists {
 		return false, nil
 	}
+	if IsSystemTask(ts.task) {
+		return true, errors.New("system task definitions cannot be modified")
+	}
 	taskCopy := *ts.task
 	if mutateErr := mutate(&taskCopy); mutateErr != nil {
 		return true, mutateErr
@@ -284,6 +287,9 @@ func (m *defaultTaskManager) upsertTaskLocked(task *model.Task) []*model.Run {
 
 	taskCopy := *task
 	ts, exists := m.tasks[task.Name]
+	if exists && IsSystemTask(ts.task) && !IsSystemTask(task) {
+		return nil
+	}
 	if !exists {
 		if draining, ok := m.removedTasks[task.Name]; ok {
 			// Reviving a task a prior reload removed while a run was still
@@ -412,7 +418,7 @@ func (m *defaultTaskManager) RemoveTask(taskName string) {
 	defer m.mu.Unlock()
 
 	ts, exists := m.tasks[taskName]
-	if !exists {
+	if !exists || IsSystemTask(ts.task) {
 		return
 	}
 	ts.removed = true
