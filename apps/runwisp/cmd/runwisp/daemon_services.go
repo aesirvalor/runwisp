@@ -45,6 +45,7 @@ type daemonServices struct {
 	Tasks            *runtime.TaskRegistry
 	Scheduler        *runtime.Scheduler
 	RetentionCleaner *runtime.RetentionCleaner
+	WorkerExecutionRetentionCleaner *runtime.WorkerExecutionRetentionCleaner
 	SoftDeletePurger *runtime.SoftDeletePurger
 	MemoryReclaimer  *runtime.MemoryReclaimer
 	DebugServer      *debugServer
@@ -144,6 +145,8 @@ func initDaemonServices(ctx context.Context, cfg *daemonConfig, db *storage.SQLi
 	launchCtx, serviceLaunchCancel := context.WithCancel(ctx)
 
 	retentionCleaner := initRetentionCleaner(cfg, db, tasks, f.LogDir(), eventBus)
+	workerExecutionRetentionCleaner := runtime.NewWorkerExecutionRetentionCleaner(db)
+	workerExecutionRetentionCleaner.Start()
 
 	softDeletePurger := runtime.NewSoftDeletePurger(db, f.LogDir())
 	softDeletePurger.Start()
@@ -174,6 +177,7 @@ func initDaemonServices(ctx context.Context, cfg *daemonConfig, db *storage.SQLi
 		Tasks:               tasks,
 		Scheduler:           boot.scheduler,
 		RetentionCleaner:    retentionCleaner,
+		WorkerExecutionRetentionCleaner: workerExecutionRetentionCleaner,
 		SoftDeletePurger:    softDeletePurger,
 		MemoryReclaimer:     memoryReclaimer,
 		DebugServer:         debugSrv,
