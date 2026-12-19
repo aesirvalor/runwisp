@@ -652,6 +652,9 @@ func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 			seenCompletion = true
 		}
 	}
+	if err := manager.AcknowledgeOutput(context.Background(), dispatch.RunID, 0); err != nil {
+		t.Fatalf("acknowledge volatile output after execution completion: %v", err)
+	}
 	if manager.ActiveCount() != 1 {
 		// Completion is sent immediately before the manager goroutine removes
 		// the active entry; wait briefly for its deferred cleanup.
