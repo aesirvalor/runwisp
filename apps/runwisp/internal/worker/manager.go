@@ -161,6 +161,26 @@ func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
 	return nil
 }
 
+
+ // AcknowledgeOutput separates durable output acknowledgements from volatile
+ // sequence numbers emitted after SQLite entered degraded mode.
+func (m *Manager) AcknowledgeOutput(ctx context.Context, runID string, sequence int64) error {
+	if value, ok := m.outputLocks.Load(runID); ok {
+		state := value.(*outputState)
+		state.mu.Lock()
+		degraded := state.degraded
+		durableSequence := state.durableSequence
+		lastSequence := state.lastSequence
+		state.mu.Unlock()
+		if degraded && sequence > durableSequence && sequence <= lastSequence {
+			// The Controller stored this live-only chunk. There is no local
+			// outbox row to delete, so acknowledging it is intentionally a no-op.
+			return nil
+		}
+	}
+	return m.store.AcknowledgeOutput(ctx, runID, sequence)
+}
+
 func (m *Manager) Cancel(runID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -485,6 +505,7 @@ func valueOrZero(value *int) int {
 type outputState struct {
 	mu sync.Mutex
 	lastSequence int64
+	durableSequence int64
 	degraded bool
 }
 
@@ -522,7 +543,7 @@ func persistOutput(manager *Manager, store *RunStore, runID, stream string, sour
 	record, recordErr := store.GetRun(context.Background(), runID)
 	initialSequence := int64(-1)
 	if recordErr == nil { initialSequence = record.LastOutputSequence } else { manager.logger.Error(fmt.Errorf("initialize output sequence for run %q: %w", runID, recordErr)) }
-	lockValue, _ := manager.outputLocks.LoadOrStore(runID, &outputState{lastSequence: initialSequence})
+	lockValue, _ := manager.outputLocks.LoadOrStore(runID, &outputState{lastSequence: initialSequence, durableSequence: initialSequence})
 	state := lockValue.(*outputState)
 	pending := make([]byte, 0, outputFlushThreshold)
 	var timer *time.Timer
@@ -552,6 +573,9 @@ func persistOutput(manager *Manager, store *RunStore, runID, stream string, sour
 		var err error
 		if !state.degraded {
 			sequence, err = store.AppendOutput(context.Background(), runID, stream, pending)
+			if err == nil {
+				state.durableSequence = sequence
+			}
 			if err != nil {
 				state.degraded = true
 				manager.logger.Error(fmt.Errorf("persist output for run %q; switching to live-only output: %w", runID, err))
