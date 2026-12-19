@@ -313,8 +313,16 @@ func rerouteLogsToStderrOnError(err *error) {
 // reconciler swaps tasks, services and settings but touches no cron entries; the
 // station client re-syncs the task list on the tasks.changed event published below.
 func newReconciler(cfg *daemonConfig, svc *daemonServices, src config.Source, snap *config.Snapshot, settings *settingsApplier) (*runtime.Reconciler, func() (model.ReloadResult, error)) {
+	systemTasks := make(map[string]*model.Task)
+	svc.Tasks.Range(func(name string, task *model.Task) bool {
+		if runtime.IsSystemTask(task) {
+			systemTasks[name] = task
+		}
+		return true
+	})
 	r := runtime.NewReconciler(runtime.ReconcilerDeps{
 		Source:    src,
+		SystemTasks: systemTasks,
 		Baseline:  cfg.Config,
 		Registry:  svc.Tasks,
 		Scheduler: svc.Scheduler,
