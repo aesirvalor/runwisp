@@ -131,6 +131,27 @@ export const authApi = {
         return authLoginResponseSchema.parse(await res.json());
     },
 
+    verifyPassword: async (password: string): Promise<void> => {
+        const challengeRes = await fetch("/api/auth/challenge");
+        if (challengeRes.status === HTTP_STATUS.TOO_MANY_REQUESTS)
+            throw new RateLimitedError(challengeRes);
+        if (!challengeRes.ok) throw new Error("Failed to get auth challenge");
+        const { nonce } = authChallengeResponseSchema.parse(await challengeRes.json());
+        const response = await chapResponse(password, nonce);
+        const res = await fetch("/api/auth/verify-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ nonce, response }),
+        });
+        if (
+            res.status === HTTP_STATUS.TOO_MANY_REQUESTS ||
+            res.status === HTTP_STATUS.SERVICE_UNAVAILABLE
+        )
+            throw new RateLimitedError(res);
+        if (res.status === HTTP_STATUS.UNAUTHORIZED) throw new Error("Invalid password");
+        if (!res.ok) throw new Error("Password verification failed");
+    },
+
     status: async (): Promise<AuthStatusBody> => {
         const res = await fetch("/api/auth/status");
         if (!res.ok) throw new Error("Failed to check auth status");
