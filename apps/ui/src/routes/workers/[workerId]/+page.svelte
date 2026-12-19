@@ -123,6 +123,11 @@
 
     $effect(() => {
         if (workerId) {
+            clearCommandUnlock();
+            passwordDialogOpen = false;
+            passwordValue = "";
+            pendingCommandAction = null;
+            pendingEditExecution = null;
             newCredential = null;
             credentialError = null;
             void workerData.fetch();
