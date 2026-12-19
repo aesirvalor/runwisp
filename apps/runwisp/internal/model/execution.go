@@ -276,6 +276,9 @@ func validateExecutionDef(def ExecutionDef) error {
 
 // MarshalExecutionDef serializes an ExecutionDef to JSON, including the type discriminator.
 func MarshalExecutionDef(def ExecutionDef) (json.RawMessage, error) {
+	if _, internal := def.(*InternalExecution); internal {
+		return nil, errors.New("internal execution definitions cannot be serialized")
+	}
 	raw, err := json.Marshal(def)
 	if err != nil {
 		return nil, err
