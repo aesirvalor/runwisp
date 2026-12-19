@@ -301,7 +301,8 @@
             }
             logExportRuns = allRuns.filter((run) => run.lastOutputSequence >= 0);
             const names = [...new Set(logExportRuns.map((run) => run.executionName))].sort();
-            if (names.length) selectLogExportTask(names[0]);
+            const firstName = names[0];
+            if (firstName !== undefined) selectLogExportTask(firstName);
             else { logExportTaskName = ""; logExportFrom = ""; logExportTo = ""; }
         } catch (error) {
             logExportError = error instanceof Error ? error.message : "Failed to load available logs.";
@@ -341,7 +342,9 @@
                         chunk.data,
                 );
             }
-            afterSequence = items[items.length - 1].sequence;
+            const lastItem = items.at(-1);
+            if (!lastItem) break;
+            afterSequence = lastItem.sequence;
             if (items.length < 512) break;
         }
 
