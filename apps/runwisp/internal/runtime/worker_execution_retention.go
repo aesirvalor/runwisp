@@ -11,7 +11,6 @@ import (
 
 const (
 	workerExecutionRetention = 180 * 24 * time.Hour
-	workerRetentionInterval  = 30 * 24 * time.Hour
 	workerRetentionBatchSize = 250
 )
 
@@ -22,49 +21,38 @@ type WorkerExecutionRetentionRepository interface {
 }
 
 // WorkerExecutionRetentionCleaner removes terminal Worker execution history
-// and its cascading output after the configured retention age.
+// and its cascading output after the configured retention age. Scheduling is
+// deliberately owned by the visible RunWisp Housekeeping task.
 type WorkerExecutionRetentionCleaner struct {
-	db       WorkerExecutionRetentionRepository
+	db        WorkerExecutionRetentionRepository
 	retention time.Duration
-	interval  time.Duration
-	cancel    context.CancelFunc
 }
 
 func NewWorkerExecutionRetentionCleaner(db WorkerExecutionRetentionRepository) *WorkerExecutionRetentionCleaner {
-	return &WorkerExecutionRetentionCleaner{
-		db: db, retention: workerExecutionRetention, interval: workerRetentionInterval,
-	}
+	return &WorkerExecutionRetentionCleaner{db: db, retention: workerExecutionRetention}
 }
 
-// Start performs a catch-up cleanup immediately, then checks monthly.
-func (c *WorkerExecutionRetentionCleaner) Start() {
-	ctx, cancel := context.WithCancel(context.Background())
-	c.cancel = cancel
-	c.clean(ctx)
-	startTicker(ctx, c.interval, "Stopping Worker execution retention cleaner", c.clean)
-}
-
-func (c *WorkerExecutionRetentionCleaner) Stop() {
-	if c.cancel != nil {
-		c.cancel()
-	}
-}
-
-func (c *WorkerExecutionRetentionCleaner) clean(ctx context.Context) {
+// Clean performs one catch-up or scheduled cleanup, deleting in bounded
+// batches. It stops promptly when the task is cancelled.
+func (c *WorkerExecutionRetentionCleaner) Clean(ctx context.Context) error {
 	cutoff := time.Now().UTC().Add(-c.retention)
 	var total int64
 	for ctx.Err() == nil {
 		deleted, err := c.db.DeleteWorkerExecutionsBefore(ctx, cutoff, workerRetentionBatchSize)
 		if err != nil {
 			slog.Error("Worker execution retention cleanup failed", "err", err)
-			return
+			return err
 		}
 		total += deleted
 		if deleted < workerRetentionBatchSize {
 			break
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if total > 0 {
 		slog.Info("Worker execution retention cleanup complete", "deleted", total, "retention", c.retention)
 	}
+	return nil
 }
