@@ -35,6 +35,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "  RUNWISP_WORKER_CONCURRENCY")
 		fmt.Fprintln(os.Stderr, "  RUNWISP_WORKER_STATE_PATH")
 		fmt.Fprintln(os.Stderr, "  RUNWISP_WORKER_ALLOW_INSECURE")
+		fmt.Fprintln(os.Stderr, "  RUNWISP_WORKER_LOG_DIRECTORY")
+		fmt.Fprintln(os.Stderr, "  RUNWISP_WORKER_LOG_LEVEL")
 	}
 
 	if err := flags.Parse(os.Args[1:]); err != nil {
