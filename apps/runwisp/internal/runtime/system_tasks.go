@@ -7,7 +7,7 @@ import "github.com/runwisp/runwisp/apps/runwisp/internal/model"
 
 const (
 	WorkerHousekeepingTaskName = "runwisp-housekeeping"
-	workerRetentionHandlerName = "worker-execution-retention"
+	WorkerRetentionHandlerName = "worker-execution-retention"
 )
 
 // NewWorkerHousekeepingTask returns the daemon-owned task that retains Worker
@@ -22,7 +22,7 @@ func NewWorkerHousekeepingTask() *model.Task {
 		ManualTrigger: true,
 		Autostart:     true,
 		OnOverlap:     model.PolicySkip,
-		ExecutionDef:  &model.InternalExecution{Handler: workerRetentionHandlerName},
+		ExecutionDef:  &model.InternalExecution{Handler: WorkerRetentionHandlerName},
 	}
 }
 
