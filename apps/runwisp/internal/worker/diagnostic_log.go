@@ -86,30 +86,30 @@ func (l *WorkerLogger) Close() error {
 }
 
 func (l *WorkerLogger) Info(message string) {
-	l.write(levelInfo, "INFO", message, "", 2)
+	l.write(levelInfo, "INFO", message, "", 3)
 }
 
 func (l *WorkerLogger) Debug(message string) {
-	l.write(levelDebug, "DBG", message, "", 2)
+	l.write(levelDebug, "DBG", message, "", 3)
 }
 
 func (l *WorkerLogger) Warn(message string) {
-	l.write(levelWarn, "WARN", message, "", 2)
+	l.write(levelWarn, "WARN", message, "", 3)
 }
 
 func (l *WorkerLogger) Error(err error) {
 	if err == nil {
 		return
 	}
-	l.write(levelError, "ERR", err.Error(), captureStack(2), 2)
+	l.write(levelError, "ERR", err.Error(), captureStack(2), 3)
 }
 
 func (l *WorkerLogger) Errorf(format string, args ...any) {
-	l.write(levelError, "ERR", fmt.Sprintf(format, args...), captureStack(2), 2)
+	l.write(levelError, "ERR", fmt.Sprintf(format, args...), captureStack(2), 3)
 }
 
 func (l *WorkerLogger) Panic(value any) {
-	l.write(levelError, "ERR", fmt.Sprintf("panic: %v", value), string(debug.Stack()), 2)
+	l.write(levelError, "ERR", fmt.Sprintf("panic: %v", value), string(debug.Stack()), 3)
 }
 
 func (l *WorkerLogger) write(level logLevel, label, message, stack string, callerSkip int) {
