@@ -814,3 +814,8 @@ func TestInternalExecutionCannotBeParsedFromPeerPayload(t *testing.T) {
 	_, err := model.ParseExecutionDef([]byte(`{"type":"internal","handler":"worker-execution-retention"}`))
 	require.ErrorContains(t, err, "unsupported execution type")
 }
+
+func TestInternalExecutionCannotBeSerializedForPeerPayload(t *testing.T) {
+	_, err := model.MarshalExecutionDef(&model.InternalExecution{Handler: "worker-execution-retention"})
+	require.ErrorContains(t, err, "internal execution definitions cannot be serialized")
+}
