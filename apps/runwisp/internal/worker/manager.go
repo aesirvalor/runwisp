@@ -278,8 +278,6 @@ func replayRunState(ctx context.Context, conn *Connection, record *RunRecord) er
 }
 
 func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExecutionDispatch) {
-	startedWall := time.Now()
-	m.logger.Info(fmt.Sprintf("execution started runId=%s execution=%s", dispatch.RunID, dispatch.TaskName))
 	command := exec.Command("bash", "-c", dispatch.Script)
 	command.Dir = dispatch.WorkingDirectory
 	configureProcess(command)
@@ -306,6 +304,8 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 		m.finishWithoutStart(dispatch, fmt.Errorf("start bash: %w", err))
 		return
 	}
+	startedWall := time.Now()
+	m.logger.Info(fmt.Sprintf("execution started runId=%s execution=%s", dispatch.RunID, dispatch.TaskName))
 	// The child owns its copies now. Closing the parent write ends lets the
 	// readers observe EOF after the process group exits.
 	_ = stdoutWriter.Close()
