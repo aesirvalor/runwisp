@@ -740,11 +740,18 @@
                             Execution runs assigned to this worker
                         </p>
                     </div>
-                    <span
-                        class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted"
-                    >
-                        {runHistory.length}
-                    </span>
+                    <div class="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onclick={() => void openLogExport()}
+                            class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface hover:bg-surface-sunken"
+                        >
+                            Download logs
+                        </button>
+                        <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface-muted">
+                            {runHistory.length}
+                        </span>
+                    </div>
                 </div>
 
                 <div
@@ -1105,6 +1112,65 @@
             </section>
         {/if}
     </AsyncDataView>
+
+{#if logExportOpen}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <section class="w-full max-w-lg space-y-4 rounded-[3px] border border-outline bg-surface-raised p-5 shadow-card">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h2 class="font-semibold text-on-surface">Download execution logs</h2>
+                    <p class="mt-1 text-sm text-on-surface-muted">Combine saved stdout and stderr logs into one file.</p>
+                </div>
+                <button type="button" onclick={() => (logExportOpen = false)} class="text-sm text-on-surface-muted hover:text-on-surface">Close</button>
+            </div>
+            {#if logExportLoading}
+                <p class="text-sm text-on-surface-muted">Loading available log dates…</p>
+            {:else if logExportRuns.length === 0}
+                <p class="rounded-[3px] bg-surface-sunken p-3 text-sm text-on-surface-muted">No saved execution logs are available for this worker.</p>
+            {:else}
+                <label class="block space-y-1 text-sm text-on-surface">
+                    <span class="text-xs text-on-surface-muted">Task name</span>
+                    <select value={logExportTaskName} onchange={(event) => selectLogExportTask(event.currentTarget.value)} class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface">
+                        {#each [...new Set(logExportRuns.map((run) => run.executionName))].sort() as taskName}
+                            <option value={taskName}>{taskName}</option>
+                        {/each}
+                    </select>
+                </label>
+                <div class="space-y-2">
+                    <p class="text-xs text-on-surface-muted">Available dates</p>
+                    <div class="flex flex-wrap gap-2">
+                        {#each availableLogDates as date}
+                            <span class="rounded-[3px] bg-surface-sunken px-2 py-1 font-mono text-xs text-on-surface">{date}</span>
+                        {/each}
+                    </div>
+                </div>
+                {#if availableLogDates.length > 0}
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <label class="block space-y-1 text-sm text-on-surface">
+                            <span class="text-xs text-on-surface-muted">From date</span>
+                            <input type="date" min={availableLogDates[0]} max={availableLogDates[availableLogDates.length - 1]} bind:value={logExportFrom} class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface" />
+                        </label>
+                        <label class="block space-y-1 text-sm text-on-surface">
+                            <span class="text-xs text-on-surface-muted">To date</span>
+                            <input type="date" min={availableLogDates[0]} max={availableLogDates[availableLogDates.length - 1]} bind:value={logExportTo} class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface" />
+                        </label>
+                    </div>
+                {:else}
+                    <p class="text-sm text-on-surface-muted">This task has no saved output logs.</p>
+                {/if}
+            {/if}
+            {#if logExportError}
+                <p role="alert" class="text-sm text-danger">{logExportError}</p>
+            {/if}
+            <div class="flex justify-end gap-2 border-t border-outline pt-3">
+                <button type="button" onclick={() => (logExportOpen = false)} class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface">Cancel</button>
+                <button type="button" onclick={() => void downloadWorkerLogs()} disabled={logExportLoading || logExportDownloading || logExportRuns.length === 0 || availableLogDates.length === 0 || !logExportFrom || !logExportTo} class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary disabled:cursor-not-allowed disabled:opacity-50">
+                    {logExportDownloading ? "Preparing…" : "Download"}
+                </button>
+            </div>
+        </section>
+    </div>
+{/if}
 
 {#if passwordDialogOpen}
     <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
