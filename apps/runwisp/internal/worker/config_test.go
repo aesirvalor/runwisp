@@ -19,7 +19,7 @@ func clearWorkerEnv(t *testing.T) {
 	for _, key := range []string{
 		"RUNWISP_WORKER_TOKEN", "RUNWISP_WORKER_ID", "RUNWISP_CONTROLLER_URL",
 		"RUNWISP_WORKER_STATE_PATH", "RUNWISP_WORKER_CONCURRENCY",
-		"RUNWISP_WORKER_ALLOW_INSECURE",
+		"RUNWISP_WORKER_ALLOW_INSECURE", "RUNWISP_WORKER_LOG_DIRECTORY", "RUNWISP_WORKER_LOG_LEVEL",
 	} {
 		t.Setenv(key, "")
 	}
@@ -43,6 +43,9 @@ execution:
   concurrency: 4
 storage:
   state_path: "/var/lib/runwisp-worker/state.db"
+logging:
+  directory: "/var/log/runwisp-worker"
+  level: "WARN"
 `
 
 func TestLoadConfigCreatesDefaultFileOnFirstRun(t *testing.T) {
@@ -79,6 +82,8 @@ func TestLoadConfigYAML(t *testing.T) {
 	assert.Equal(t, 4, cfg.Concurrency)
 	assert.Equal(t, "/var/lib/runwisp-worker/state.db", cfg.StatePath)
 	assert.Equal(t, "/etc/runwisp/controller-ca.crt", cfg.CAFile)
+	assert.Equal(t, "/var/log/runwisp-worker", cfg.LogDirectory)
+	assert.Equal(t, "WARN", cfg.LogLevel)
 	assert.Equal(t, "wss://controller.example/api/v1/worker/ws", cfg.WebSocketURL())
 }
 
@@ -90,6 +95,8 @@ func TestLoadConfigEnvironmentOverridesYAML(t *testing.T) {
 	t.Setenv("RUNWISP_CONTROLLER_URL", "https://override.example")
 	t.Setenv("RUNWISP_WORKER_CONCURRENCY", "8")
 	t.Setenv("RUNWISP_WORKER_STATE_PATH", "/tmp/override.db")
+	t.Setenv("RUNWISP_WORKER_LOG_DIRECTORY", "/tmp/worker-logs")
+	t.Setenv("RUNWISP_WORKER_LOG_LEVEL", "DBG")
 	cfg, err := LoadConfig("1.2.3", path)
 	require.NoError(t, err)
 	assert.Equal(t, "override-secret", cfg.Credential)
@@ -97,6 +104,8 @@ func TestLoadConfigEnvironmentOverridesYAML(t *testing.T) {
 	assert.Equal(t, "wss://override.example/api/v1/worker/ws", cfg.WebSocketURL())
 	assert.Equal(t, 8, cfg.Concurrency)
 	assert.Equal(t, "/tmp/override.db", cfg.StatePath)
+	assert.Equal(t, "/tmp/worker-logs", cfg.LogDirectory)
+	assert.Equal(t, "DBG", cfg.LogLevel)
 }
 
 func TestLoadConfigRejectsInsecureHTTPByDefault(t *testing.T) {
@@ -151,6 +160,8 @@ func TestLoadConfigDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, defaultWorkerConcurrency, cfg.Concurrency)
 	assert.Equal(t, "./data/worker.db", cfg.StatePath)
+	assert.Equal(t, "./logs", cfg.LogDirectory)
+	assert.Equal(t, "INFO", cfg.LogLevel)
 	assert.Equal(t, "0.0.0", cfg.Version)
 }
 
@@ -196,4 +207,11 @@ func TestLoadConfigRejectsUnknownControllerCAFileType(t *testing.T) {
 	yaml := strings.Replace(validWorkerYAML, "allow_insecure: false", "ca_file: [not, a, string]\n  allow_insecure: false", 1)
 	_, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
 	require.Error(t, err)
+}
+
+func TestLoadConfigRejectsInvalidWorkerLogLevel(t *testing.T) {
+	clearWorkerEnv(t)
+	yaml := strings.Replace(validWorkerYAML, "level: \"WARN\"", "level: \"TRACE\"", 1)
+	_, err := LoadConfig("1.2.3", writeWorkerConfig(t, yaml))
+	require.ErrorContains(t, err, "invalid worker log level")
 }
