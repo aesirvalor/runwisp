@@ -172,7 +172,11 @@ func (c *Connection) handleControllerMessage(ctx context.Context, frame []byte) 
 		if c.RunStore == nil {
 			return fmt.Errorf("worker run store is not configured")
 		}
-		if err := c.RunStore.AcknowledgeOutput(ctx, ack.RunID, ack.Sequence); err != nil {
+		if c.Manager != nil {
+			if err := c.Manager.AcknowledgeOutput(ctx, ack.RunID, ack.Sequence); err != nil {
+				return err
+			}
+		} else if err := c.RunStore.AcknowledgeOutput(ctx, ack.RunID, ack.Sequence); err != nil {
 			return err
 		}
 		if c.Manager != nil {
