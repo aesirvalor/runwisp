@@ -33,6 +33,7 @@ import (
 // SIGHUP can't interleave. A nil scheduler (station mode, where the Station
 // schedules) reconciles everything except local cron entries.
 type Reconciler struct {
+	systemTasks map[string]*model.Task
 	source    config.Source
 	registry  *TaskRegistry
 	scheduler *Scheduler
@@ -65,6 +66,7 @@ type ReconcilerDeps struct {
 	Snapshot  *config.Snapshot
 	Settings  SettingsHook
 	Now       func() time.Time
+	SystemTasks map[string]*model.Task
 }
 
 // SettingsHook prepares the daemon-wide (non-task) side of a reload: notifiers
@@ -80,6 +82,7 @@ type SettingsHook func(old, updated *config.Config) (keys []string, commit func(
 // NewReconciler wires a reconciler from its dependencies.
 func NewReconciler(deps ReconcilerDeps) *Reconciler {
 	return &Reconciler{
+		systemTasks: maps.Clone(deps.SystemTasks),
 		source:    deps.Source,
 		registry:  deps.Registry,
 		scheduler: deps.Scheduler,
@@ -140,6 +143,12 @@ func (r *Reconciler) Reconcile() (model.ReloadResult, error) {
 
 	oldTasks := r.registry.Snapshot()
 	newTasks := tasksByName(newCfg)
+	for name, task := range r.systemTasks {
+		if _, exists := newTasks[name]; exists {
+			return model.ReloadResult{}, fmt.Errorf("reload rejected: task name %q is reserved for an internal RunWisp task", name)
+		}
+		newTasks[name] = task
+	}
 	diff := config.DiffTasks(oldTasks, newTasks)
 
 	// Settings first, so what apply starts already runs under them.
@@ -236,6 +245,9 @@ func (r *Reconciler) refreshCronHolds(state cronprobe.State) CronHoldChange {
 		return CronHoldChange{}
 	}
 	newTasks := tasksByName(updated)
+	for name, task := range r.systemTasks {
+		newTasks[name] = task
+	}
 
 	var out CronHoldChange
 	for _, name := range changed {
