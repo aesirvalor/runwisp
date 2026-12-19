@@ -31,10 +31,9 @@ func TestWorkerExecutionRetentionCleanerUsesSixMonthsAndBoundedBatches(t *testin
 	repo := &workerRetentionRepoStub{}
 	cleaner := NewWorkerExecutionRetentionCleaner(repo)
 	require.Equal(t, 180*24*time.Hour, cleaner.retention)
-	require.Equal(t, 30*24*time.Hour, cleaner.interval)
 
 	before := time.Now().UTC()
-	cleaner.clean(context.Background())
+	require.NoError(t, cleaner.Clean(context.Background()))
 	after := time.Now().UTC()
 
 	require.Equal(t, 2, repo.calls)
