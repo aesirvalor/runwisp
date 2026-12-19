@@ -39,6 +39,9 @@
         // bottom), so they always sweep out.
         motion: RunMotion;
     } = $props();
+
+    // Keep the dashboard panel compact even if a caller supplies more runs.
+    let visibleActivity = $derived(recentActivity.slice(0, 4));
 </script>
 
 <Card padding="lg">
@@ -53,7 +56,7 @@
         </button>
     </div>
 
-    {#if recentActivity.length === 0}
+    {#if visibleActivity.length === 0}
         <div class="mt-4">
             <EmptyState
                 title="No recent activity"
@@ -63,7 +66,7 @@
         </div>
     {:else}
         <div class="-mx-2.5 mt-4 space-y-1.5">
-            {#each recentActivity as run (run.id)}
+            {#each visibleActivity as run (run.id)}
                 {@const status = displayStatus(run.status, run.endReason)}
                 {@const statusConfig = RUN_STATUS_CONFIG[status]}
                 {@const exitCode = failureExitCode(run)}
