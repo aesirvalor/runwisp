@@ -2075,3 +2075,29 @@ func TestTriggerRejectsUnknownParam(t *testing.T) {
 	assert.Nil(t, run)
 	assert.ErrorIs(t, err, ErrInvalidParams)
 }
+
+
+func TestSystemHousekeepingTaskCannotBeRemovedOrMutated(t *testing.T) {
+	jm, _, _ := newTestManager(t)
+	task := NewWorkerHousekeepingTask()
+	jm.UpsertTask(task)
+
+	found, err := jm.MutateTask(task.Name, func(updated *model.Task) error {
+		updated.Cron = ""
+		return nil
+	})
+	require.True(t, found)
+	require.ErrorContains(t, err, "system task definitions cannot be modified")
+
+	jm.RemoveTask(task.Name)
+	got, ok := jm.GetTask(task.Name)
+	require.True(t, ok, "system task must remain registered")
+	require.True(t, IsSystemTask(got))
+
+	// A same-name definition arriving through a normal upsert (for example,
+	// from a Station task sync) must not replace the daemon-owned handler.
+	jm.UpsertTask(&model.Task{Name: task.Name, Kind: model.KindTask, ManualTrigger: true})
+	got, ok = jm.GetTask(task.Name)
+	require.True(t, ok)
+	require.True(t, IsSystemTask(got))
+}
