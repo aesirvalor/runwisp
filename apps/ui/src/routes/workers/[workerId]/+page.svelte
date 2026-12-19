@@ -364,7 +364,7 @@
     }
 
     function triggerLogDownload(sections: string[]) {
-        const blob = new Blob([sections.join("\\n\\n")], {
+        const blob = new Blob([sections.join("\n\n")], {
             type: "text/plain;charset=utf-8",
         });
         const url = URL.createObjectURL(blob);
