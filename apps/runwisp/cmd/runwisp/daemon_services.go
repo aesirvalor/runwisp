@@ -117,7 +117,7 @@ func initDaemonServices(ctx context.Context, cfg *daemonConfig, db *storage.SQLi
 			addWarning("Worker execution retention catch-up failed: %v", err)
 		}
 		internalHandler = func(ctx context.Context, name string, _ *model.Task, _ *model.Run) error {
-			if name != "worker-execution-retention" {
+			if name != runtime.WorkerRetentionHandlerName {
 				return fmt.Errorf("unknown internal task handler %q", name)
 			}
 			return workerExecutionRetentionCleaner.Clean(ctx)
