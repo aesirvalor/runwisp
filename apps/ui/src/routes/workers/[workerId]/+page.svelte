@@ -338,7 +338,7 @@
                         formatDate(run.startedAt ?? run.dispatchedAt) +
                         "] [" +
                         chunk.stream.toUpperCase() +
-                        "]\\n" +
+                        "]\n" +
                         chunk.data,
                 );
             }
@@ -358,7 +358,7 @@
             formatDate(run.dispatchedAt) +
             " | " +
             run.status +
-            " =====" +
+            " =====\n" +
             output.join("")
         );
     }
