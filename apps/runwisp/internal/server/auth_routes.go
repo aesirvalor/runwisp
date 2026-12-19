@@ -111,6 +111,55 @@ func (srv *Server) registerLoginRoute(r chi.Router) {
 
 // humaAuthChallenge mints a single-use nonce. Its route carries a per-IP
 // request cap, preventing nonce-store flooding.
+// registerVerifyPasswordRoute registers password re-verification on the authenticated API.
+func (srv *Server) registerVerifyPasswordRoute(r chi.Router) {
+	huma.Register(srv.subAPI(r), huma.Operation{
+		OperationID: "verifyPassword",
+		Method: http.MethodPost,
+		Path: "/api/auth/verify-password",
+		Summary: "Verify the operator password without issuing a session",
+		Tags: []string{"Auth"},
+		MaxBodyBytes: auth.MaxRequestBodySize,
+		Errors: []int{http.StatusTooManyRequests, http.StatusServiceUnavailable},
+	}, srv.humaVerifyPassword)
+}
+
+func (srv *Server) humaVerifyPassword(ctx context.Context, input *AuthVerifyPasswordInput) (*struct{}, error) {
+	client := httprate.CanonicalizeIP(clientIPFromCtx(ctx))
+	deviceID, knownDevice := srv.auth.DeviceID(input.Device)
+	if knownDevice {
+		client = "device:" + deviceID
+	}
+	done, retryAfter := srv.logins.acquire(client)
+	if done == nil {
+		secs := strconv.Itoa(int(math.Ceil(retryAfter.Seconds())))
+		return nil, huma.ErrorWithHeaders(
+			huma.NewError(http.StatusTooManyRequests, "Too many wrong passwords, try again in "+secs+"s"),
+			http.Header{"Retry-After": {secs}},
+		)
+	}
+	release := srv.logins.checkSlot(ctx, knownDevice)
+	if release == nil {
+		done(loginUnchecked)
+		return nil, huma.ErrorWithHeaders(
+			huma.Error503ServiceUnavailable("Too many password checks in progress, try again shortly"),
+			http.Header{"Retry-After": {"5"}},
+		)
+	}
+	defer release()
+	err := srv.auth.VerifyPassword(input.Body.Nonce, input.Body.Response)
+	if errors.Is(err, auth.ErrInvalidNonce) {
+		done(loginUnchecked)
+		return nil, huma.Error401Unauthorized("Invalid or expired challenge")
+	}
+	if err != nil {
+		done(loginWrongPassword)
+		return nil, huma.Error401Unauthorized("Invalid password")
+	}
+	done(loginSucceeded)
+	return &struct{}{}, nil
+}
+
 func (srv *Server) humaAuthChallenge(_ context.Context, _ *struct{}) (*AuthChallengeOutput, error) {
 	nonce, err := srv.auth.IssueChallenge()
 	if err != nil {
