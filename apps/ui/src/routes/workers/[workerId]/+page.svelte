@@ -71,6 +71,7 @@
     let passwordError = $state<string | null>(null);
     let passwordBusy = $state(false);
     let pendingCommandAction = $state<"reveal" | "create" | "edit" | null>(null);
+    let pendingEditExecution = $state<{ id: string; name: string; cron: string; command: string; enabled: boolean } | null>(null);
     let commandUnlockTimer: ReturnType<typeof setTimeout> | undefined;
 
     function clearCommandUnlock() {
@@ -85,13 +86,16 @@
         commandUnlockTimer = setTimeout(clearCommandUnlock, 60_000);
     }
 
-    function requestCommandAccess(action: "reveal" | "create" | "edit") {
+    function requestCommandAccess(action: "reveal" | "create" | "edit", execution?: { id: string; name: string; cron: string; command: string; enabled: boolean }) {
         if (commandUnlocked) {
             if (action === "create") openCreateExecutionForm();
+            if (action === "edit" && pendingEditExecution) openEditExecutionForm(pendingEditExecution);
+            pendingEditExecution = null;
             if (action === "reveal") commandUnlocked = true;
             return;
         }
         pendingCommandAction = action;
+        pendingEditExecution = execution ?? null;
         passwordValue = "";
         passwordError = null;
         passwordDialogOpen = true;
@@ -305,7 +309,7 @@
         command: string;
         enabled: boolean;
     }) {
-        if (!commandUnlocked) { requestCommandAccess("edit"); return; }
+        if (!commandUnlocked) { requestCommandAccess("edit", execution); return; }
         editingExecutionId = execution.id;
         executionForm = {
             name: execution.name,
@@ -802,6 +806,16 @@
                         >
                             {executions.length}
                         </span>
+                        <button
+                            type="button"
+                            onclick={() => {
+                                if (commandUnlocked) clearCommandUnlock();
+                                else requestCommandAccess("reveal");
+                            }}
+                            class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface hover:bg-surface-sunken"
+                        >
+                            {commandUnlocked ? "Hide command box" : "Show command box"}
+                        </button>
                         <button
                             type="button"
                             onclick={() => requestCommandAccess("create")}
