@@ -38,7 +38,7 @@ func Run(ctx context.Context, cfg Config, inventory InventoryFunc) error {
 	if err != nil {
 		return fmt.Errorf("initialize worker state: %w", err)
 	}
-	manager, err := NewManager(ctx, store, cfg.BootID, cfg.Concurrency)
+	manager, err := NewManager(ctx, store, cfg.BootID, cfg.Concurrency, logger)
 	if err != nil {
 		_ = store.Close()
 		return fmt.Errorf("initialize worker execution manager: %w", err)
