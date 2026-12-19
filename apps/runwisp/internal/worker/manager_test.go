@@ -600,3 +600,60 @@ func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+
+func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-storage-failure", TaskID: "task-storage-failure",
+		TaskName: "Storage failure", Script: "sleep 0.2; printf 'live-output'; sleep 0.2",
+	}
+	payload, err := json.Marshal(dispatch)
+	if err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	for _, want := range []string{"execution:accepted", "execution:started"} {
+		if message := nextManagerLifecycleMessage(t, messages); message.Type != want {
+			t.Fatalf("message = %q, want %q", message.Type, want)
+		}
+	}
+
+	// Simulate a persistent SQLite failure while the child is already running.
+	if err := store.Close(); err != nil { t.Fatal(err) }
+
+	seenOutput, seenCompletion := false, false
+	for !seenOutput || !seenCompletion {
+		message := nextManagerLifecycleMessage(t, messages)
+		switch message.Type {
+		case "execution:output":
+			var output workerprotocol.WorkerExecutionOutput
+			if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+			if output.RunID != dispatch.RunID || output.Data != "live-output" || output.Sequence != 0 {
+				t.Fatalf("unexpected live output after storage failure: %+v", output)
+			}
+			seenOutput = true
+		case "execution:completed":
+			var completed workerprotocol.WorkerExecutionCompleted
+			if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+			if completed.Status != workerprotocol.StatusSucceeded || completed.LastOutputSequence != 0 {
+				t.Fatalf("execution did not complete successfully after storage failure: %+v", completed)
+			}
+			seenCompletion = true
+		}
+	}
+	if manager.ActiveCount() != 1 {
+		// Completion is sent immediately before the manager goroutine removes
+		// the active entry; wait briefly for its deferred cleanup.
+		deadline := time.Now().Add(time.Second)
+		for manager.ActiveCount() != 0 && time.Now().Before(deadline) { time.Sleep(time.Millisecond) }
+	}
+	if manager.ActiveCount() != 0 { t.Fatal("execution remained active after completion") }
+}
