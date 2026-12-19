@@ -526,6 +526,7 @@ func (srv *Server) setupRoutes() error {
 		}
 
 		// Huma operations (registered on the chi sub-router group)
+		srv.registerVerifyPasswordRoute(r)
 		srv.registerProtectedHumaRoutes(r)
 	})
 	return ui.Mount(srv.router)
