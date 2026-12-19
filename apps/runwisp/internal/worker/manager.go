@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"sync"
@@ -30,17 +29,20 @@ type Manager struct {
 	active  map[string]context.CancelFunc
 	session *Connection
 	wg      sync.WaitGroup
-	outputLocks sync.Map // run ID -> *sync.Mutex; preserves stdout/stderr sequence order
+	outputLocks sync.Map // run ID -> *outputState; preserves stdout/stderr sequence order
+	logger *WorkerLogger
 }
 
-func NewManager(parent context.Context, store *RunStore, bootID string, concurrency int) (*Manager, error) {
+func NewManager(parent context.Context, store *RunStore, bootID string, concurrency int, loggers ...*WorkerLogger) (*Manager, error) {
 	if parent == nil || store == nil || bootID == "" || concurrency < 1 {
 		return nil, fmt.Errorf("manager requires a context, run store, boot ID, and positive concurrency")
 	}
 	ctx, cancel := context.WithCancel(parent)
+	var logger *WorkerLogger
+	if len(loggers) > 0 { logger = loggers[0] }
 	return &Manager{
 		store: store, bootID: bootID, concurrency: concurrency,
-		ctx: ctx, cancel: cancel, active: make(map[string]context.CancelFunc),
+		ctx: ctx, cancel: cancel, active: make(map[string]context.CancelFunc), logger: logger,
 	}, nil
 }
 
@@ -113,7 +115,7 @@ func (m *Manager) Inventory(ctx context.Context) ([]workerprotocol.WorkerExecuti
 func (m *Manager) InventorySnapshot() []workerprotocol.WorkerExecutionRef {
 	refs, err := m.Inventory(context.Background())
 	if err != nil {
-		log.Printf("read worker execution inventory: %v", err)
+		m.logger.Error(fmt.Errorf("read worker execution inventory: %w", err))
 		return []workerprotocol.WorkerExecutionRef{}
 	}
 	return refs
@@ -276,6 +278,8 @@ func replayRunState(ctx context.Context, conn *Connection, record *RunRecord) er
 }
 
 func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExecutionDispatch) {
+	startedWall := time.Now()
+	m.logger.Info(fmt.Sprintf("execution started runId=%s execution=%s", dispatch.RunID, dispatch.TaskName))
 	command := exec.Command("bash", "-c", dispatch.Script)
 	command.Dir = dispatch.WorkingDirectory
 	configureProcess(command)
@@ -325,12 +329,7 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 
 	startedAt := time.Now()
 	if err := m.store.MarkRunStarted(context.Background(), dispatch.RunID, startedAt); err != nil {
-		killProcessTree(command)
-		_ = command.Wait()
-		readers.Wait()
-		for i := 0; i < 2; i++ { <-outputErrors }
-		m.finishRun(dispatch, RunStatusFailed, fmt.Sprintf("persist execution start: %v", err), nil)
-		return
+		m.logger.Error(fmt.Errorf("persist execution start for run %q; continuing without durable state: %w", dispatch.RunID, err))
 	}
 	m.sendEnvelope("execution:started", workerprotocol.WorkerExecutionStarted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, StartedAtMs: startedAt.UnixMilli(),
@@ -414,23 +413,19 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 		case readErr := <-outputErrors:
 			readersDone++
 			if readErr != nil {
-				status = RunStatusFailed
-				message = fmt.Sprintf("persist execution output: %v", readErr)
-				killProcessTree(command)
-				waitErr = <-waitDone
-				finished = true
+				m.logger.Error(fmt.Errorf("read execution output for run %q: %w", dispatch.RunID, readErr))
 			}
 		}
 	}
 
 	readers.Wait()
 	for i := readersDone; i < 2; i++ {
-		if readErr := <-outputErrors; readErr != nil && message == "" {
-			status = RunStatusFailed
-			message = fmt.Sprintf("persist execution output: %v", readErr)
+		if readErr := <-outputErrors; readErr != nil {
+			m.logger.Error(fmt.Errorf("read execution output for run %q: %w", dispatch.RunID, readErr))
 		}
 	}
 	m.finishRunningRun(dispatch, status, message, waitErr)
+	m.logger.Info(fmt.Sprintf("execution ended runId=%s status=%s duration=%s", dispatch.RunID, status, time.Since(startedWall).Round(time.Millisecond)))
 }
 
 func (m *Manager) finishWithoutStart(dispatch workerprotocol.WorkerExecutionDispatch, cause error) {
@@ -450,26 +445,33 @@ func (m *Manager) finishRunningRun(dispatch workerprotocol.WorkerExecutionDispat
 }
 
 func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, status RunStatus, message string, exitCode *int) {
-	record, err := m.store.GetRun(context.Background(), dispatch.RunID)
-	if err != nil {
-		return
-	}
 	finishedAt := time.Now().UTC()
-	if err := m.store.MarkRunCompleted(context.Background(), dispatch.RunID, status, finishedAt, exitCode, message, record.LastOutputSequence); err != nil {
-		log.Printf("persist completion for worker run %q: %v", dispatch.RunID, err)
-		return
+	lastSequence := int64(-1)
+	if value, ok := m.outputLocks.Load(dispatch.RunID); ok {
+		state := value.(*outputState)
+		state.mu.Lock()
+		lastSequence = state.lastSequence
+		state.mu.Unlock()
+	}
+	if record, err := m.store.GetRun(context.Background(), dispatch.RunID); err == nil {
+		if lastSequence < record.LastOutputSequence { lastSequence = record.LastOutputSequence }
+		if err := m.store.MarkRunCompleted(context.Background(), dispatch.RunID, status, finishedAt, exitCode, message, lastSequence); err != nil {
+			m.logger.Error(fmt.Errorf("persist completion for worker run %q; reporting volatile completion: %w", dispatch.RunID, err))
+		}
+	} else {
+		m.logger.Error(fmt.Errorf("read worker run %q before completion; reporting volatile completion: %w", dispatch.RunID, err))
 	}
 	result := workerprotocol.WorkerExecutionCompleted{
 		RunID: dispatch.RunID, TaskID: dispatch.TaskID, FinishedAtMs: finishedAt.UnixMilli(),
 		Status: workerprotocol.Status(status), ExitCode: valueOrZero(exitCode),
-		LastOutputSequence: record.LastOutputSequence, Error: message,
+		LastOutputSequence: lastSequence, Error: message,
 	}
 	sendCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// The terminal row is the durable outbox. Keep replaying it until the
 	// Controller confirms that its own SQLite commit has completed.
 	if err := m.writeEnvelope(sendCtx, "execution:completed", result); err != nil {
-		log.Printf("send completion for worker run %q; it will be replayed: %v", dispatch.RunID, err)
+		m.logger.Error(fmt.Errorf("send completion for worker run %q: %w", dispatch.RunID, err))
 	}
 }
 
@@ -478,6 +480,12 @@ func valueOrZero(value *int) int {
 		return 0
 	}
 	return *value
+}
+
+type outputState struct {
+	mu sync.Mutex
+	lastSequence int64
+	degraded bool
 }
 
 func persistOutput(manager *Manager, store *RunStore, runID, stream string, source io.Reader) error {
@@ -511,8 +519,11 @@ func persistOutput(manager *Manager, store *RunStore, runID, stream string, sour
 		}
 	}()
 
-	lockValue, _ := manager.outputLocks.LoadOrStore(runID, &sync.Mutex{})
-	outputMu := lockValue.(*sync.Mutex)
+	record, recordErr := store.GetRun(context.Background(), runID)
+	initialSequence := int64(-1)
+	if recordErr == nil { initialSequence = record.LastOutputSequence } else { manager.logger.Error(fmt.Errorf("initialize output sequence for run %q: %w", runID, recordErr)) }
+	lockValue, _ := manager.outputLocks.LoadOrStore(runID, &outputState{lastSequence: initialSequence})
+	state := lockValue.(*outputState)
 	pending := make([]byte, 0, outputFlushThreshold)
 	var timer *time.Timer
 	var timerC <-chan time.Time
@@ -536,17 +547,22 @@ func persistOutput(manager *Manager, store *RunStore, runID, stream string, sour
 			return nil
 		}
 
-		outputMu.Lock()
-		sequence, err := store.AppendOutput(context.Background(), runID, stream, pending)
-		if err == nil {
-			manager.sendEnvelope("execution:output", workerprotocol.WorkerExecutionOutput{
-				RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(pending),
-			})
+		state.mu.Lock()
+		sequence := state.lastSequence + 1
+		var err error
+		if !state.degraded {
+			sequence, err = store.AppendOutput(context.Background(), runID, stream, pending)
+			if err != nil {
+				state.degraded = true
+				manager.logger.Error(fmt.Errorf("persist output for run %q; switching to live-only output: %w", runID, err))
+				sequence = state.lastSequence + 1
+			}
 		}
-		outputMu.Unlock()
-		if err != nil {
-			return err
-		}
+		state.lastSequence = sequence
+		state.mu.Unlock()
+		manager.sendEnvelope("execution:output", workerprotocol.WorkerExecutionOutput{
+			RunID: runID, Sequence: sequence, Stream: workerprotocol.Stream(stream), Data: string(pending),
+		})
 
 		pending = pending[:0]
 		stopTimer()
