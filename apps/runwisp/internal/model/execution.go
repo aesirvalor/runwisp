@@ -211,6 +211,14 @@ type ComposeExecution struct {
 
 func (e *ComposeExecution) ExecType() string { return "compose" }
 
+// InternalExecution invokes a daemon-owned handler. It is deliberately omitted
+// from executionFactories: API/Station payloads cannot construct or dispatch it.
+type InternalExecution struct {
+	Handler string `json:"handler"`
+}
+
+func (e *InternalExecution) ExecType() string { return "internal" }
+
 // --- JSON parsing ---
 
 var executionFactories = map[string]func() ExecutionDef{
