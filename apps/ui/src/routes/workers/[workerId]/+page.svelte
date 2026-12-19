@@ -114,6 +114,8 @@
             const action = pendingCommandAction;
             pendingCommandAction = null;
             if (action === "create") openCreateExecutionForm();
+            if (action === "edit" && pendingEditExecution) openEditExecutionForm(pendingEditExecution);
+            pendingEditExecution = null;
         } catch (error) {
             passwordError = error instanceof Error ? error.message : "Password verification failed.";
         } finally {
@@ -1018,4 +1020,51 @@
             </section>
         {/if}
     </AsyncDataView>
+
+{#if passwordDialogOpen}
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <form
+            class="w-full max-w-md space-y-4 rounded-[3px] border border-outline bg-surface-raised p-5 shadow-card"
+            onsubmit={(event) => {
+                event.preventDefault();
+                void verifyCommandPassword();
+            }}
+        >
+            <h2 class="font-semibold text-on-surface">Confirm your password</h2>
+            <p class="text-sm text-on-surface-muted">
+                Enter your RunWisp account password to reveal or edit execution commands.
+                Access remains unlocked for one minute.
+            </p>
+            <input
+                type="password"
+                autocomplete="current-password"
+                bind:value={passwordValue}
+                disabled={passwordBusy}
+                class="w-full rounded-[3px] border border-outline bg-surface px-3 py-2 text-sm text-on-surface"
+                placeholder="Account password"
+            />
+            {#if passwordError}
+                <p role="alert" class="text-sm text-danger">{passwordError}</p>
+            {/if}
+            <div class="flex justify-end gap-2">
+                <button
+                    type="button"
+                    onclick={() => {
+                        passwordDialogOpen = false;
+                        passwordValue = "";
+                        pendingCommandAction = null;
+                        pendingEditExecution = null;
+                    }}
+                    disabled={passwordBusy}
+                    class="rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface"
+                >Cancel</button>
+                <button
+                    type="submit"
+                    disabled={passwordBusy || !passwordValue}
+                    class="rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary disabled:opacity-50"
+                >{passwordBusy ? "Verifying…" : "Verify"}</button>
+            </div>
+        </form>
+    </div>
+{/if}
 </div>
