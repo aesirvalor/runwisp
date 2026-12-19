@@ -353,6 +353,11 @@ type AuthStatusInput struct {
 	Token string `cookie:"runwisp_jwt"`
 }
 
+type AuthVerifyPasswordInput struct {
+	Device string `cookie:"runwisp_device" doc:"Device token used for per-browser password-check throttling"`
+	Body AuthLoginRequest
+}
+
 type AuthLoginInput struct {
 	Device string `cookie:"runwisp_device" doc:"Device token set by an earlier login; its logins are throttled per browser instead of per IP"`
 	Body   AuthLoginRequest
