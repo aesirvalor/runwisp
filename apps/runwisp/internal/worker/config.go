@@ -39,6 +39,10 @@ type fileConfig struct {
 	Storage struct {
 		StatePath string `yaml:"state_path"`
 	} `yaml:"storage"`
+	Logging struct {
+		Directory string `yaml:"directory"`
+		Level     string `yaml:"level"`
+	} `yaml:"logging"`
 }
 
 // Config contains the settings needed by the standalone worker process.
@@ -50,6 +54,8 @@ type Config struct {
 	Version       string
 	Concurrency   int
 	StatePath     string
+	LogDirectory  string
+	LogLevel      string
 	BootID        string
 }
 
@@ -107,6 +113,17 @@ func LoadConfig(version, configPath string) (Config, error) {
 	if statePath == "" {
 		statePath = "./data/worker.db"
 	}
+	logDirectory := envOr("RUNWISP_WORKER_LOG_DIRECTORY", raw.Logging.Directory)
+	if logDirectory == "" {
+		logDirectory = "./logs"
+	}
+	logLevel := envOr("RUNWISP_WORKER_LOG_LEVEL", raw.Logging.Level)
+	if logLevel == "" {
+		logLevel = "INFO"
+	}
+	if _, err := ParseLogLevel(logLevel); err != nil {
+		return Config{}, err
+	}
 	if workerID == "" {
 		return Config{}, fmt.Errorf("worker.id is required (or set RUNWISP_WORKER_ID)")
 	}
@@ -147,6 +164,8 @@ func LoadConfig(version, configPath string) (Config, error) {
 		Version:       version,
 		Concurrency:   concurrency,
 		StatePath:     statePath,
+		LogDirectory:  logDirectory,
+		LogLevel:      strings.ToUpper(strings.TrimSpace(logLevel)),
 	}, nil
 }
 
@@ -172,6 +191,10 @@ execution:
 
 storage:
   state_path: "./data/worker.db"
+
+logging:
+  directory: "./logs"
+  level: "INFO"
 `
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
