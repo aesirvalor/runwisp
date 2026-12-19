@@ -8,7 +8,7 @@
     import { ArrowLeft, Copy, KeyRound, Pencil, Play, Plus, Server, Trash } from "@lucide/svelte";
     import { EmptyState, PageHeader } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
-    import { workersApi } from "$lib/api";
+    import { authApi, workersApi } from "$lib/api";
     import { appEventStream } from "$lib/stores/app-stream";
     import { AsyncData } from "$lib/utils/async-data.svelte";
     import { SvelteDate } from "svelte/reactivity";
@@ -65,6 +65,57 @@
     let executionBusy = $state(false);
     let executionActionId = $state<string | null>(null);
     let executionError = $state<string | null>(null);
+    let commandUnlocked = $state(false);
+    let passwordDialogOpen = $state(false);
+    let passwordValue = $state("");
+    let passwordError = $state<string | null>(null);
+    let passwordBusy = $state(false);
+    let pendingCommandAction = $state<"reveal" | "create" | "edit" | null>(null);
+    let commandUnlockTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function clearCommandUnlock() {
+        if (commandUnlockTimer) clearTimeout(commandUnlockTimer);
+        commandUnlockTimer = undefined;
+        commandUnlocked = false;
+    }
+
+    function grantCommandUnlock() {
+        clearCommandUnlock();
+        commandUnlocked = true;
+        commandUnlockTimer = setTimeout(clearCommandUnlock, 60_000);
+    }
+
+    function requestCommandAccess(action: "reveal" | "create" | "edit") {
+        if (commandUnlocked) {
+            if (action === "create") openCreateExecutionForm();
+            if (action === "reveal") commandUnlocked = true;
+            return;
+        }
+        pendingCommandAction = action;
+        passwordValue = "";
+        passwordError = null;
+        passwordDialogOpen = true;
+    }
+
+    async function verifyCommandPassword() {
+        if (passwordBusy || !passwordValue) return;
+        passwordBusy = true;
+        passwordError = null;
+        const password = passwordValue;
+        passwordValue = "";
+        try {
+            await authApi.verifyPassword(password);
+            grantCommandUnlock();
+            passwordDialogOpen = false;
+            const action = pendingCommandAction;
+            pendingCommandAction = null;
+            if (action === "create") openCreateExecutionForm();
+        } catch (error) {
+            passwordError = error instanceof Error ? error.message : "Password verification failed.";
+        } finally {
+            passwordBusy = false;
+        }
+    }
 
     $effect(() => {
         if (workerId) {
@@ -91,6 +142,7 @@
             active = false;
             unsubscribeWorker();
             unsubscribeExecution();
+            clearCommandUnlock();
         };
     });
 
@@ -253,6 +305,7 @@
         command: string;
         enabled: boolean;
     }) {
+        if (!commandUnlocked) { requestCommandAccess("edit"); return; }
         editingExecutionId = execution.id;
         executionForm = {
             name: execution.name,
@@ -751,7 +804,7 @@
                         </span>
                         <button
                             type="button"
-                            onclick={openCreateExecutionForm}
+                            onclick={() => requestCommandAccess("create")}
                             class="inline-flex items-center gap-2 rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary transition-opacity hover:opacity-90"
                         >
                             <Plus size={16} />
@@ -808,13 +861,17 @@
                             <span class="block text-xs text-on-surface-muted">
                                 Command (Bash-compatible)
                             </span>
-                            <textarea
-                                required
-                                maxlength="65536"
-                                rows="6"
-                                bind:value={executionForm.command}
-                                class="w-full resize-y rounded-[3px] border border-outline bg-surface px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
-                                placeholder={commandPlaceholder}></textarea>
+                            {#if commandUnlocked}
+                                <textarea
+                                    required
+                                    maxlength="65536"
+                                    rows="6"
+                                    bind:value={executionForm.command}
+                                    class="w-full resize-y rounded-[3px] border border-outline bg-surface px-3 py-2 font-mono text-xs text-on-surface outline-none focus:border-primary"
+                                    placeholder={commandPlaceholder}></textarea>
+                            {:else}
+                                <p class="rounded-[3px] border border-outline bg-surface-sunken p-3 text-sm text-on-surface-muted">Command hidden. Verify your password to edit it.</p>
+                            {/if}
                         </label>
                         <label class="flex items-center gap-2 text-sm text-on-surface">
                             <input type="checkbox" bind:checked={executionForm.enabled} />
@@ -892,8 +949,11 @@
 
                             <div class="mt-3 border-t border-outline pt-3">
                                 <p class="text-xs text-on-surface-faint">Command</p>
-                                <pre
-                                    class="mt-2 overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-on-surface">{execution.command}</pre>
+                                {#if commandUnlocked}
+                                    <pre class="mt-2 overflow-x-auto rounded-[3px] bg-surface-sunken p-3 font-mono text-xs break-words whitespace-pre-wrap text-on-surface">{execution.command}</pre>
+                                {:else}
+                                    <p class="mt-2 text-sm text-on-surface-muted">Command hidden. Verify your password to view it.</p>
+                                {/if}
                             </div>
                             <div
                                 class="mt-3 flex flex-wrap justify-end gap-2 border-t border-outline pt-3"
