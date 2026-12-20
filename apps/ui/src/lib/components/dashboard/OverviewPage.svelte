@@ -185,19 +185,19 @@
             .sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt))
             .slice(0, Math.max(0, 10 - upcomingTasks.length)),
     );
-    let workerFinishedSevenHours = $derived(
+    const workerFinishedInLastSevenHours = $derived(
         workerOverview.runs.filter(
             (run) =>
-                [
-                    "succeeded",
-                    "failed",
-                    "cancelled",
-                    "timed_out",
-                    "interrupted",
-                    "rejected",
-                ].includes(run.status) &&
                 run.finishedAt &&
                 new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000,
+        ),
+    );
+    let workerSucceededSevenHours = $derived(
+        workerFinishedInLastSevenHours.filter((run) => run.status === "succeeded").length,
+    );
+    let workerFailedSevenHours = $derived(
+        workerFinishedInLastSevenHours.filter((run) =>
+            ["failed", "timed_out", "interrupted", "rejected"].includes(run.status),
         ).length,
     );
 </script>
@@ -214,7 +214,8 @@
                 tasks={taskOverviews}
                 {totalRuns}
                 {activity}
-                workerFinishedCount={workerFinishedSevenHours}
+                workerSucceededCount={workerSucceededSevenHours}
+                workerFailedCount={workerFailedSevenHours}
             />
         </div>
 
