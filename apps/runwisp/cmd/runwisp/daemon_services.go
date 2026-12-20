@@ -108,19 +108,25 @@ func initDaemonServices(ctx context.Context, cfg *daemonConfig, db *storage.SQLi
 	apps.ForwardSkippedFirings(eventBus)
 
 	var workerExecutionRetentionCleaner *runtime.WorkerExecutionRetentionCleaner
-	var internalHandler func(context.Context, string, *model.Task, *model.Run) error
+	var internalHandler func(context.Context, string, *model.Task, *model.Run) (string, error)
 	if mode == modeStandalone {
 		workerExecutionRetentionCleaner = runtime.NewWorkerExecutionRetentionCleaner(db)
 		// Startup cleanup is the catch-up safety net if the monthly scheduled
 		// housekeeping run was missed while the Controller was stopped.
-		if err := workerExecutionRetentionCleaner.Clean(ctx); err != nil {
+		if report, err := workerExecutionRetentionCleaner.Clean(ctx); err != nil {
 			addWarning("Worker execution retention catch-up failed: %v", err)
+		} else {
+			slog.Info("Worker execution retention startup catch-up", "report", report.String())
 		}
-		internalHandler = func(ctx context.Context, name string, _ *model.Task, _ *model.Run) error {
+		internalHandler = func(ctx context.Context, name string, _ *model.Task, _ *model.Run) (string, error) {
 			if name != runtime.WorkerRetentionHandlerName {
-				return fmt.Errorf("unknown internal task handler %q", name)
+				return "", fmt.Errorf("unknown internal task handler %q", name)
 			}
-			return workerExecutionRetentionCleaner.Clean(ctx)
+			report, err := workerExecutionRetentionCleaner.Clean(ctx)
+			if err != nil {
+				return "", err
+			}
+			return report.String(), nil
 		}
 	}
 	exec := initExecutor(cfg.Config, eventBus, f.LogDir(), cfg.Fingerprint, usage, apps, internalHandler)
@@ -325,8 +331,8 @@ func runMissedTickCatchUp(tasksMap map[string]*model.Task, taskManager runtime.T
 // initExecutor builds the routing executor. sampler may be nil (one-shot CLI
 // runs, which display no resource usage).
 // sdk serves sdk units; nil where no app can connect (`runwisp run`).
-func initExecutor(cfg *config.Config, eventBus *events.Bus, logDir, fingerprint string, sampler *procstat.Sampler, sdk executor.Backend, internalHandler ...func(context.Context, string, *model.Task, *model.Run) error) *executor.RoutingExecutor {
-	var handler func(context.Context, string, *model.Task, *model.Run) error
+func initExecutor(cfg *config.Config, eventBus *events.Bus, logDir, fingerprint string, sampler *procstat.Sampler, sdk executor.Backend, internalHandler ...func(context.Context, string, *model.Task, *model.Run) (string, error)) *executor.RoutingExecutor {
+	var handler func(context.Context, string, *model.Task, *model.Run) (string, error)
 	if len(internalHandler) > 0 {
 		handler = internalHandler[0]
 	}
