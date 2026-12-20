@@ -143,12 +143,12 @@
                             <div class="flex items-center justify-between gap-2">
                                 <div class="min-w-0 flex-1">
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="truncate text-xs text-on-surface-muted">{run.controllerName}</span>
+                                        <span class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName}</span>
                                         <RunStatusBadge tone={run.status === "succeeded" ? "success" : "danger"} class="shrink-0 uppercase">
                                             {run.status.replaceAll("_", " ")}
                                         </RunStatusBadge>
                                     </div>
-                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
+                                    <p class="truncate text-xs text-on-surface-muted">{run.executionName}</p>
                                 </div>
                                 <ArrowRight size={12} class="shrink-0 text-on-surface-faint group-hover:text-on-surface-muted" />
                             </div>
