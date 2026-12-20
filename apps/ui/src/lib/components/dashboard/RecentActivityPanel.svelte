@@ -20,9 +20,12 @@
     import { displayStatus, type Run } from "@runwisp/common";
     import RunStatusBadge from "./RunStatusBadge.svelte";
     import { failureExitCode, formatRunDurationLabel } from "./overview-format.js";
+    import type { WorkerOverviewRun } from "./worker-overview";
 
     let {
         recentActivity,
+        workerRecent = [],
+        onWorkerRunClick,
         now,
         onRunClick,
         onViewAllRuns,
@@ -30,6 +33,8 @@
         motion,
     }: {
         recentActivity: Run[];
+        workerRecent?: WorkerOverviewRun[];
+        onWorkerRunClick: (workerId: string, runId: string) => void;
         now: Date;
         onRunClick: (taskName: string, runId: string) => void;
         onViewAllRuns: () => void;
@@ -42,6 +47,7 @@
 
     // Keep the dashboard panel compact even if a caller supplies more runs.
     let visibleActivity = $derived(recentActivity.slice(0, 4));
+    let visibleWorkerActivity = $derived(workerRecent.slice(0, 4));
 </script>
 
 <Card padding="lg">
@@ -56,7 +62,7 @@
         </button>
     </div>
 
-    {#if visibleActivity.length === 0}
+    {#if visibleActivity.length === 0 && visibleWorkerActivity.length === 0}
         <div class="mt-4">
             <EmptyState
                 title="No recent activity"
@@ -122,6 +128,33 @@
                             {#if exitCode !== undefined}
                                 <span class="text-danger-soft-text">· Exit {exitCode}</span>
                             {/if}
+                        </p>
+                    </div>
+                </button>
+            {/each}
+            {#each visibleWorkerActivity as run (run.workerId + run.runId)}
+                <button
+                    class="group flex w-full items-start gap-3 rounded-[3px] p-2.5 text-left hover:bevel-neutral"
+                    onclick={() => onWorkerRunClick(run.workerId, run.runId)}
+                >
+                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bevel-neutral text-on-surface-muted">
+                        <RotateCcwClock size={14} />
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="truncate text-xs text-on-surface-muted">{run.controllerName}</span>
+                                    <RunStatusBadge tone={run.status === "succeeded" ? "success" : "danger"} class="shrink-0 uppercase">
+                                        {run.status.replaceAll("_", " ")}
+                                    </RunStatusBadge>
+                                </div>
+                                <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
+                            </div>
+                            <ArrowRight size={12} class="shrink-0 text-on-surface-faint group-hover:text-on-surface-muted" />
+                        </div>
+                        <p class="mt-0.5 font-mono text-xs text-on-surface-muted tabular-nums">
+                            {new Date(run.finishedAt ?? run.dispatchedAt).toLocaleString()}
                         </p>
                     </div>
                 </button>
