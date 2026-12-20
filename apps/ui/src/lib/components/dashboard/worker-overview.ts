@@ -11,10 +11,10 @@ export interface WorkerOverviewRun {
     executionName: string;
     status: string;
     dispatchedAt: string;
-    startedAt?: string;
-    finishedAt?: string;
-    exitCode?: number;
-    error?: string;
+    startedAt?: string | undefined;
+    finishedAt?: string | undefined;
+    exitCode?: number | undefined;
+    error?: string | undefined;
 }
 
 export interface WorkerOverviewSchedule {
