@@ -74,20 +74,22 @@
             const controllerId = systemStore.fingerprint || controllerName;
             const results = await Promise.all(
                 workers.map(async (worker) => {
-                    const [definitions, runs] = await Promise.all([
-                        workersApi.getExecutionDefinitions(worker.id),
-                        workersApi.getRuns(worker.id, 100),
-                    ]);
-                    return {
-                        worker,
-                        definitions,
-                        runs: runs.items ?? [],
-                    };
+                    try {
+                        const [definitions, runs] = await Promise.all([
+                            workersApi.getExecutionDefinitions(worker.id),
+                            workersApi.getRuns(worker.id, 100),
+                        ]);
+                        return { worker, definitions, runs: runs.items ?? [] };
+                    } catch {
+                        return null;
+                    }
                 }),
             );
 
             const next: WorkerOverviewData = { runs: [], schedules: [] };
-            for (const { worker, definitions, runs } of results) {
+            for (const result of results) {
+                if (!result) continue;
+                const { worker, definitions, runs } = result;
                 for (const run of runs) {
                     next.runs.push({
                         workerId: worker.id,
@@ -217,8 +219,10 @@
         });
 
         void pageData.fetch();
+        const workerRefresh = setInterval(() => void loadWorkerOverview(), 30_000);
 
         return () => {
+            clearInterval(workerRefresh);
             unsubscribe();
         };
     });
