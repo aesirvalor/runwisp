@@ -21,7 +21,7 @@ type workerRetentionRepoStub struct {
 func (s *workerRetentionRepoStub) CountWorkerExecutionRetentionRecords(context.Context) (int64, int64, error) {
 	s.countCalls++
 	if s.countCalls == 1 {
-		return 100, 500, nil
+		return 300, 500, nil
 	}
 	return 97, 450, nil
 }
@@ -44,7 +44,7 @@ func TestWorkerExecutionRetentionCleanerUsesSixMonthsAndBoundedBatches(t *testin
 	before := time.Now().UTC()
 	report, err := cleaner.Clean(context.Background())
 	require.NoError(t, err)
-	require.Equal(t, WorkerExecutionRetentionCounts{Executions: 100, OutputRecords: 500}, report.Before)
+	require.Equal(t, WorkerExecutionRetentionCounts{Executions: 300, OutputRecords: 500}, report.Before)
 	require.Equal(t, WorkerExecutionRetentionCounts{Executions: 97, OutputRecords: 450}, report.After)
 	require.EqualValues(t, 253, report.DeletedExecutions)
 	require.EqualValues(t, 50, report.DeletedOutputRows)
