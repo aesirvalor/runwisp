@@ -10,7 +10,8 @@
     import { activityWindowStart } from "$lib/components/dashboard/overview-activity";
     import { RunMotion, type DaemonStats } from "@runwisp/ui";
     import AsyncDataView from "$lib/components/AsyncDataView.svelte";
-    import { runsApi } from "$lib/api";
+    import { runsApi, workersApi } from "$lib/api";
+    import type { WorkerOverviewData } from "$lib/components/dashboard/worker-overview";
     import { runUpdatesStore, systemStore, taskStore } from "$lib/stores";
     import { mergeRuns } from "$lib/utils/overview-runs";
     import { AsyncData } from "$lib/utils/async-data.svelte";
@@ -37,6 +38,7 @@
         runningRuns: [],
         totalRuns: 0,
     });
+    let workerOverview = $state<WorkerOverviewData>({ runs: [], schedules: [] });
 
     const pageData = new AsyncData(async () => {
         // Refetch tasks too: next-run times may have advanced while this page
@@ -55,6 +57,7 @@
                 sortDirection: "desc",
             }),
         ]);
+        void loadWorkerOverview();
         return {
             recentRuns: recentRunsRes.runs,
             runningRuns: runningRunsRes.runs,
@@ -62,6 +65,67 @@
             totalRuns: recentRunsRes.total,
         };
     });
+
+
+    async function loadWorkerOverview() {
+        try {
+            const workers = await workersApi.getAll();
+            const controllerName = systemStore.name || systemStore.fingerprint || "RunWisp";
+            const controllerId = systemStore.fingerprint || controllerName;
+            const results = await Promise.all(
+                workers.map(async (worker) => {
+                    const [definitions, runs] = await Promise.all([
+                        workersApi.getExecutionDefinitions(worker.id),
+                        workersApi.getRuns(worker.id, 100),
+                    ]);
+                    return {
+                        worker,
+                        definitions,
+                        runs: runs.items ?? [],
+                    };
+                }),
+            );
+
+            const next: WorkerOverviewData = { runs: [], schedules: [] };
+            for (const { worker, definitions, runs } of results) {
+                for (const run of runs) {
+                    next.runs.push({
+                        workerId: worker.id,
+                        workerName: worker.name,
+                        controllerName,
+                        controllerId,
+                        runId: run.runId,
+                        executionName: run.executionName,
+                        status: run.status,
+                        dispatchedAt: run.dispatchedAt,
+                        startedAt: run.startedAt,
+                        finishedAt: run.finishedAt,
+                        exitCode: run.exitCode,
+                        error: run.error,
+                    });
+                }
+                if (worker.status === "online") {
+                    for (const definition of definitions) {
+                        if (definition.enabled && definition.nextRunAt) {
+                            next.schedules.push({
+                                workerId: worker.id,
+                                workerName: worker.name,
+                                controllerName,
+                                controllerId,
+                                executionId: definition.id,
+                                executionName: definition.name,
+                                nextRunAt: definition.nextRunAt,
+                            });
+                        }
+                    }
+                }
+            }
+            workerOverview = next;
+        } catch {
+            // Worker data is supplementary: keep the local task dashboard usable
+            // if the Worker API is temporarily unavailable.
+        }
+    }
 
     let stats = $derived.by<DaemonStats>(() => {
         let completed = 0;
@@ -207,6 +271,10 @@
     async function handleRunClick(taskName: string, runId: string) {
         await goto(resolve(`/tasks/${taskName}/${runId}`));
     }
+
+    async function handleWorkerRunClick(workerId: string, runId: string) {
+        await goto(resolve(`/workers/${workerId}/runs/${runId}`));
+    }
 </script>
 
 <AsyncDataView data={pageData}>
@@ -223,6 +291,8 @@
         onViewAllRuns={() => goto(resolve("/runs"))}
         onTaskClick={handleTaskClick}
         onRunClick={handleRunClick}
+        {workerOverview}
+        onWorkerRunClick={handleWorkerRunClick}
         {motion}
     />
 </AsyncDataView>
