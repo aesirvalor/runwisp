@@ -798,13 +798,17 @@ func TestInternalBackendRunsOnlyRegisteredHandler(t *testing.T) {
 		require.Equal(t, "worker-execution-retention", name)
 		require.Equal(t, "runwisp-housekeeping", task.Name)
 		require.NotNil(t, run)
-		return nil
+		return "cleanup report", nil
 	}}
 	task := &model.Task{Name: "runwisp-housekeeping"}
 	proc, err := backend.Start(context.Background(), task, &model.Run{}, &model.InternalExecution{Handler: "worker-execution-retention"})
 	require.NoError(t, err)
 	require.True(t, called)
 	require.NotNil(t, proc)
+	require.NotNil(t, proc.Stdout)
+	output, err := io.ReadAll(proc.Stdout)
+	require.NoError(t, err)
+	require.Equal(t, "cleanup report", string(output))
 	code, err := proc.Wait()
 	require.NoError(t, err)
 	require.Zero(t, code)
