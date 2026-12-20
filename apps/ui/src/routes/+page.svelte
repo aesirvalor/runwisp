@@ -57,7 +57,7 @@
                 sortDirection: "desc",
             }),
         ]);
-        void loadWorkerOverview();
+        await loadWorkerOverview();
         return {
             recentRuns: recentRunsRes.runs,
             runningRuns: runningRunsRes.runs,
@@ -217,10 +217,10 @@
         });
 
         void pageData.fetch();
-        const workerRefresh = setInterval(() => void loadWorkerOverview(), 30_000);
+        const dashboardRefresh = setInterval(() => void pageData.fetch(), 30_000);
 
         return () => {
-            clearInterval(workerRefresh);
+            clearInterval(dashboardRefresh);
             unsubscribe();
         };
     });
