@@ -30,11 +30,13 @@
         tasks,
         totalRuns,
         activity,
-        workerFinishedCount = 0,
+        workerSucceededCount = 0,
+        workerFailedCount = 0,
     }: {
         tasks: TaskOverview[];
         totalRuns: number;
-        workerFinishedCount?: number;
+        workerSucceededCount?: number;
+        workerFailedCount?: number;
         /** Runs per hour over the last day; undefined until it loads. */
         activity: RunActivity | undefined;
     } = $props();
@@ -254,7 +256,7 @@
                     {formatCompactCount(totalRuns)} all time · up {systemStore.uptime}
                 </p>
                 <p class="font-mono text-xs whitespace-nowrap text-on-surface-muted tabular-nums">
-                    {formatCompactCount(workerFinishedCount)} Worker executions finished · last 7h
+                    {formatCompactCount(workerSucceededCount)} succeeded · {formatCompactCount(workerFailedCount)} failed · last 7h
                 </p>
             </div>
         </div>
