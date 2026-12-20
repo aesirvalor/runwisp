@@ -107,19 +107,17 @@
                         error: run.error,
                     });
                 }
-                if (worker.status === "online") {
-                    for (const definition of definitions) {
-                        if (definition.enabled && definition.nextRunAt) {
-                            next.schedules.push({
-                                workerId: worker.id,
-                                workerName: worker.name,
-                                controllerName,
-                                controllerId,
-                                executionId: definition.id,
-                                executionName: definition.name,
-                                nextRunAt: definition.nextRunAt,
-                            });
-                        }
+                for (const definition of definitions) {
+                    if (definition.enabled && definition.nextRunAt) {
+                        next.schedules.push({
+                            workerId: worker.id,
+                            workerName: worker.name,
+                            controllerName,
+                            controllerId,
+                            executionId: definition.id,
+                            executionName: definition.name,
+                            nextRunAt: definition.nextRunAt,
+                        });
                     }
                 }
             }
