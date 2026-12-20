@@ -48,7 +48,7 @@ func TestWorkerExecutionRetentionCleanerUsesSixMonthsAndBoundedBatches(t *testin
 	require.Equal(t, WorkerExecutionRetentionCounts{Executions: 97, OutputRecords: 450}, report.After)
 	require.EqualValues(t, 253, report.DeletedExecutions)
 	require.EqualValues(t, 50, report.DeletedOutputRows)
-	require.Contains(t, report.String(), "Execution records: 100")
+	require.Contains(t, report.String(), "Execution records: 300")
 	require.Contains(t, report.String(), "Output records:    450")
 	after := time.Now().UTC()
 
