@@ -30,9 +30,11 @@
         tasks,
         totalRuns,
         activity,
+        workerFinishedCount = 0,
     }: {
         tasks: TaskOverview[];
         totalRuns: number;
+        workerFinishedCount?: number;
         /** Runs per hour over the last day; undefined until it loads. */
         activity: RunActivity | undefined;
     } = $props();
@@ -247,9 +249,14 @@
                     successTone(success),
                 )}
             </div>
-            <p class="font-mono text-xs whitespace-nowrap text-on-surface-faint tabular-nums">
-                {formatCompactCount(totalRuns)} all time · up {systemStore.uptime}
-            </p>
+            <div class="space-y-1">
+                <p class="font-mono text-xs whitespace-nowrap text-on-surface-faint tabular-nums">
+                    {formatCompactCount(totalRuns)} all time · up {systemStore.uptime}
+                </p>
+                <p class="font-mono text-xs whitespace-nowrap text-on-surface-muted tabular-nums">
+                    {formatCompactCount(workerFinishedCount)} Worker executions finished · last 7h
+                </p>
+            </div>
         </div>
     </div>
 </Card>
