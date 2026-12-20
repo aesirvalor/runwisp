@@ -115,7 +115,7 @@ type RoutingExecutor struct {
 type Options struct {
 	// InternalHandler executes daemon-owned task handlers locally. It is never
 	// exposed through the peer-dispatch availability surface.
-	InternalHandler func(context.Context, string, *model.Task, *model.Run) error
+	InternalHandler func(context.Context, string, *model.Task, *model.Run) (string, error)
 	LogDir                 string
 	EventBus               *events.Bus
 	StationDispatchEnabled bool
