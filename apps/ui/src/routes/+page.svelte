@@ -273,7 +273,7 @@
     }
 
     async function handleWorkerRunClick(workerId: string, runId: string) {
-        await goto(resolve(`/workers/${workerId}/runs/${runId}`));
+        await goto(resolve(runId ? `/workers/${workerId}/runs/${runId}` : `/workers/${workerId}`));
     }
 </script>
 
