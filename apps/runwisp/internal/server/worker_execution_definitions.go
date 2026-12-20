@@ -49,7 +49,8 @@ type WorkerExecutionDefinitionResponse struct {
 	Name      string    `json:"name"`
 	Cron      string    `json:"cron"`
 	Command   string    `json:"command"`
-	Enabled   bool      `json:"enabled"`
+	Enabled   bool       `json:"enabled"`
+	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -64,12 +65,16 @@ type WorkerExecutionDefinitionOutput struct {
 	Body WorkerExecutionDefinitionResponse
 }
 
-func workerExecutionDefinitionResponse(definition storage.WorkerExecutionDefinition) WorkerExecutionDefinitionResponse {
-	return WorkerExecutionDefinitionResponse{
+func (srv *Server) workerExecutionDefinitionResponse(definition storage.WorkerExecutionDefinition) WorkerExecutionDefinitionResponse {
+	response := WorkerExecutionDefinitionResponse{
 		ID: definition.ID, WorkerID: definition.WorkerID, Name: definition.Name,
 		Cron: definition.Cron, Command: definition.Command, Enabled: definition.Enabled,
 		CreatedAt: definition.CreatedAt, UpdatedAt: definition.UpdatedAt,
 	}
+	if definition.Enabled && srv.scheduler != nil {
+		response.NextRunAt = srv.scheduler.GetExternalNextRun(definition.ID)
+	}
+	return response
 }
 
 func validateWorkerExecutionDefinition(name, cronSpec, command string) (string, string, string, error) {
@@ -124,7 +129,7 @@ func (srv *Server) humaCreateWorkerExecutionDefinition(ctx context.Context, inpu
 		}
 		return nil, huma.Error500InternalServerError("Failed to register worker execution schedule", err)
 	}
-	return &WorkerExecutionDefinitionOutput{Body: workerExecutionDefinitionResponse(*stored)}, nil
+	return &WorkerExecutionDefinitionOutput{Body: srv.workerExecutionDefinitionResponse(*stored)}, nil
 }
 
 func (srv *Server) humaListWorkerExecutionDefinitions(ctx context.Context, input *WorkerIDInput) (*WorkerExecutionDefinitionsOutput, error) {
@@ -145,7 +150,7 @@ func (srv *Server) humaListWorkerExecutionDefinitions(ctx context.Context, input
 	out.Body.Items = make([]WorkerExecutionDefinitionResponse, 0)
 	for _, definition := range definitions {
 		if definition.WorkerID == input.WorkerID {
-			out.Body.Items = append(out.Body.Items, workerExecutionDefinitionResponse(definition))
+			out.Body.Items = append(out.Body.Items, srv.workerExecutionDefinitionResponse(definition))
 		}
 	}
 	return out, nil
@@ -165,7 +170,7 @@ func (srv *Server) humaGetWorkerExecutionDefinition(ctx context.Context, input *
 	if definition.WorkerID != input.WorkerID {
 		return nil, huma.Error404NotFound("Worker execution definition not found")
 	}
-	return &WorkerExecutionDefinitionOutput{Body: workerExecutionDefinitionResponse(*definition)}, nil
+	return &WorkerExecutionDefinitionOutput{Body: srv.workerExecutionDefinitionResponse(*definition)}, nil
 }
 
 func (srv *Server) humaUpdateWorkerExecutionDefinition(ctx context.Context, input *WorkerExecutionDefinitionUpdateInput) (*WorkerExecutionDefinitionOutput, error) {
