@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"time"
-
 )
 
 // CountWorkerExecutionRetentionRecords returns total metadata and output row counts.
