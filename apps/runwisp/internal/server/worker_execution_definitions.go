@@ -224,7 +224,7 @@ func (srv *Server) humaUpdateWorkerExecutionDefinition(ctx context.Context, inpu
 		}
 		return nil, huma.Error500InternalServerError("Failed to register worker execution schedule", err)
 	}
-	return &WorkerExecutionDefinitionOutput{Body: workerExecutionDefinitionResponse(*stored)}, nil
+	return &WorkerExecutionDefinitionOutput{Body: srv.workerExecutionDefinitionResponse(*stored)}, nil
 }
 
 func (srv *Server) humaDeleteWorkerExecutionDefinition(ctx context.Context, input *WorkerExecutionDefinitionIDInput) (*struct{}, error) {
