@@ -101,3 +101,21 @@ func (scheduler *Scheduler) fireExternalOnce(id string) {
 	}
 	fire()
 }
+
+// GetExternalNextRun returns the next scheduled time for a Controller-owned
+// external schedule, if it is registered and has a next tick.
+func (scheduler *Scheduler) GetExternalNextRun(id string) *time.Time {
+	scheduler.mutex.Lock()
+	defer scheduler.mutex.Unlock()
+
+	external, ok := scheduler.externalSchedules[id]
+	if !ok {
+		return nil
+	}
+	entry := scheduler.cron.Entry(external.entryID)
+	if entry.Next.IsZero() {
+		return nil
+	}
+	next := entry.Next.In(external.location)
+	return &next
+}
