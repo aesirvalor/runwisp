@@ -141,13 +141,13 @@
     const workerSort = (a: { controllerName: string; controllerId: string }, b: { controllerName: string; controllerId: string }) =>
         a.controllerName.localeCompare(b.controllerName) || a.controllerId.localeCompare(b.controllerId);
     let workerRunning = $derived(
-        workerOverview.runs.filter((run) => run.status === "running").sort(workerSort).slice(0, Math.max(0, 10 - attentionTasks.length)),
+        workerOverview.runs.filter((run) => run.status === "running").sort(workerSort).slice(0, Math.max(0, 10 - runningNow.length)),
     );
     let workerAttention = $derived(
-        workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "failed_to_execute"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - runningNow.length)),
+        workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "timed_out"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - attentionTasks.length)),
     );
     let workerRecent = $derived(
-        workerOverview.runs.filter((run) => run.finishedAt || ["succeeded", "failed", "interrupted", "rejected", "failed_to_execute"].includes(run.status))
+        workerOverview.runs.filter((run) => run.finishedAt || ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status))
             .sort((a, b) => workerSort(a, b) || (b.finishedAt ?? b.dispatchedAt).localeCompare(a.finishedAt ?? a.dispatchedAt)).slice(0, 10),
     );
     let workerUpcoming = $derived(
