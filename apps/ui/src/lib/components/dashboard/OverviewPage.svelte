@@ -200,6 +200,34 @@
             ["failed", "timed_out", "interrupted", "rejected"].includes(run.status),
         ).length,
     );
+
+    // The local activity endpoint only knows local runs. Fold completed Worker
+    // executions into the same hourly buckets so the graph, legend and success
+    // ring all represent both execution sources.
+    let combinedActivity = $derived.by<RunActivity | undefined>(() => {
+        if (!activity) return undefined;
+
+        const since = new Date(activity.since).getTime();
+        const buckets = activity.buckets.map((bucket) => ({ ...bucket }));
+        for (const run of workerOverview.runs) {
+            if (!run.finishedAt) continue;
+            const finishedAt = new Date(run.finishedAt).getTime();
+            const bucketIndex = Math.floor((finishedAt - since) / 3_600_000);
+            if (!Number.isFinite(finishedAt) || bucketIndex < 0 || bucketIndex >= buckets.length) {
+                continue;
+            }
+
+            const bucket = buckets[bucketIndex];
+            if (run.status === "succeeded") bucket.succeeded += 1;
+            else if (["failed", "timed_out", "interrupted", "rejected"].includes(run.status)) {
+                bucket.failed += 1;
+            } else {
+                bucket.other += 1;
+            }
+        }
+
+        return { ...activity, buckets };
+    });
 </script>
 
 <PageContainer variant="wide" class="space-y-5">
@@ -213,7 +241,7 @@
             <OverviewHero
                 tasks={taskOverviews}
                 {totalRuns}
-                {activity}
+                activity={combinedActivity}
                 workerSucceededCount={workerSucceededSevenHours}
                 workerFailedCount={workerFailedSevenHours}
             />
