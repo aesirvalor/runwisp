@@ -152,7 +152,7 @@
                         <TaskCard accent="danger" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}</p>
+                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}:</p>
                                     <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
                                     <p class="mt-1 text-xs text-on-surface-muted">{run.status.replaceAll("_", " ")} · {new Date(run.finishedAt ?? run.dispatchedAt).toLocaleString()}</p>
                                 </div>
@@ -166,7 +166,7 @@
     </div>
 
     <div class="lift relative grid rounded-[3px]">
-        <Card padding="none" bodyClass="px-4 pt-6 pb-4">
+        <Card padding="none" height="34rem" class="flex flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
             {@render cardHeader(
                 "Running now",
                 runningNow.length + workerRunning.length,
@@ -176,7 +176,7 @@
             {#if runningNow.length === 0 && workerRunning.length === 0}
                 {@render emptyNote(Activity, "Nothing is running", false)}
             {:else}
-                <div class="mt-4 max-h-[27.75rem] space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
+                <div class="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
                     {#each runningNow as run (run.id)}
                         {@const suffix = instanceSuffix(
                             run.instanceIndex,
@@ -294,7 +294,7 @@
                         <TaskCard accent="aurora" onclick={() => onWorkerRunClick(item.workerId, "")}>
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate text-xs text-on-surface-muted">{item.controllerName}</p>
+                                    <p class="truncate text-xs text-on-surface-muted">{item.controllerName}:</p>
                                     <p class="truncate font-mono text-sm font-medium text-on-surface">{item.workerName} - {item.executionName}</p>
                                     <p class="mt-1 text-xs text-on-surface-muted">{new Date(item.nextRunAt).toLocaleString()}</p>
                                 </div>
