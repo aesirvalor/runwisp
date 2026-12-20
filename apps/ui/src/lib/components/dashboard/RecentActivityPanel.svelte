@@ -50,7 +50,7 @@
     let visibleWorkerActivity = $derived(workerRecent.slice(0, 4));
 </script>
 
-<Card padding="lg">
+<Card padding="lg" height="34rem" class="flex flex-col">
     <div class="flex min-h-5 items-center justify-between gap-3">
         <Heading level={2} size="sm">Recent activity</Heading>
         <button
@@ -71,7 +71,7 @@
             />
         </div>
     {:else}
-        <div class="-mx-2.5 mt-4 space-y-1.5">
+        <div class="-mx-2.5 mt-4 min-h-0 flex-1 space-y-1.5 overflow-y-auto [scrollbar-gutter:stable]">
             {#each visibleActivity as run (run.id)}
                 {@const status = displayStatus(run.status, run.endReason)}
                 {@const statusConfig = RUN_STATUS_CONFIG[status]}
