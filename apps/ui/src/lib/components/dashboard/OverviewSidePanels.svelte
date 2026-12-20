@@ -216,7 +216,7 @@
                         <TaskCard accent="wisp" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}</p>
+                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}:</p>
                                     <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
                                     <p class="mt-1 text-xs text-on-surface-muted">{new Date(run.startedAt ?? run.dispatchedAt).toLocaleString()}</p>
                                 </div>
