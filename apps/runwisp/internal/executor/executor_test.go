@@ -6,6 +6,7 @@ package executor
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -793,7 +794,7 @@ func TestExecuteTimedOutBeforeStartIsTimeout(t *testing.T) {
 
 func TestInternalBackendRunsOnlyRegisteredHandler(t *testing.T) {
 	called := false
-	backend := &InternalBackend{handler: func(ctx context.Context, name string, task *model.Task, run *model.Run) error {
+	backend := &InternalBackend{handler: func(ctx context.Context, name string, task *model.Task, run *model.Run) (string, error) {
 		called = true
 		require.Equal(t, "worker-execution-retention", name)
 		require.Equal(t, "runwisp-housekeeping", task.Name)
