@@ -160,30 +160,6 @@
                             </div>
                         </TaskCard>
                     {/each}
-                    {#each workerRunning as run (run.workerId + run.runId)}
-                        <TaskCard accent="wisp" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="min-w-0 flex-1">
-                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}</p>
-                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
-                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(run.startedAt ?? run.dispatchedAt).toLocaleString()}</p>
-                                </div>
-                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-primary" />
-                            </div>
-                        </TaskCard>
-                    {/each}
-                    {#each workerUpcoming as item (item.workerId + item.executionId)}
-                        <TaskCard accent="aurora" onclick={() => onWorkerRunClick(item.workerId, "")}>
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="min-w-0 flex-1">
-                                    <p class="truncate text-xs text-on-surface-muted">{item.controllerName}</p>
-                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{item.workerName} - {item.executionName}</p>
-                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(item.nextRunAt).toLocaleString()}</p>
-                                </div>
-                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-info" />
-                            </div>
-                        </TaskCard>
-                    {/each}
                 </div>
             {/if}
         </Card>
@@ -233,6 +209,18 @@
                                     size={14}
                                     class="shrink-0 text-on-surface-faint group-hover:text-primary"
                                 />
+                            </div>
+                        </TaskCard>
+                    {/each}
+                    {#each workerRunning as run (run.workerId + run.runId)}
+                        <TaskCard accent="wisp" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}</p>
+                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(run.startedAt ?? run.dispatchedAt).toLocaleString()}</p>
+                                </div>
+                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-primary" />
                             </div>
                         </TaskCard>
                     {/each}
@@ -298,6 +286,18 @@
                                     size={14}
                                     class="shrink-0 text-on-surface-faint group-hover:text-info"
                                 />
+                            </div>
+                        </TaskCard>
+                    {/each}
+                    {#each workerUpcoming as item (item.workerId + item.executionId)}
+                        <TaskCard accent="aurora" onclick={() => onWorkerRunClick(item.workerId, "")}>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-xs text-on-surface-muted">{item.controllerName}</p>
+                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{item.workerName} - {item.executionName}</p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(item.nextRunAt).toLocaleString()}</p>
+                                </div>
+                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-info" />
                             </div>
                         </TaskCard>
                     {/each}
