@@ -44,8 +44,6 @@
         { value: "name", label: "Name" },
     ];
 
-    const ATTENTION_LIMIT = 4;
-    const RUNNING_LIMIT = 4;
     const RECENT_ACTIVITY_LIMIT = 4;
 
     let {
@@ -156,7 +154,7 @@
         workerOverview.schedules.slice().sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt)).slice(0, Math.max(0, 10 - upcomingTasks.length)),
     );
     let workerFinishedSevenHours = $derived(
-        workerOverview.runs.filter((run) => run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
+        workerOverview.runs.filter((run) => run.workerOnline && run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
     );
 </script>
 
