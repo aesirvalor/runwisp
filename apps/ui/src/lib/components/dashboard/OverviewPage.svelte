@@ -22,7 +22,7 @@
     import type { DaemonStats, RunMotion } from "@runwisp/ui";
     import type { Run, RunActivity, Task } from "@runwisp/common";
     import { systemStore } from "$lib/stores";
-    import type { WorkerOverviewData, WorkerOverviewRun, WorkerOverviewSchedule } from "./worker-overview";
+    import type { WorkerOverviewData } from "./worker-overview";
 
     const TASK_FILTERS: { value: OverviewTaskFilter; label: string }[] = [
         { value: "all", label: "All" },
@@ -127,11 +127,11 @@
         filterTaskOverviews(groupOverviews, searchQuery, taskFilter, sortBy),
     );
     let attentionTasks = $derived(
-        filterTaskOverviews(taskOverviews, "", "attention", "attention").slice(0, ATTENTION_LIMIT),
+        filterTaskOverviews(taskOverviews, "", "attention", "attention").slice(0, 10),
     );
-    let runningNow = $derived(sortRunsByStartDesc(runningRuns).slice(0, RUNNING_LIMIT));
+    let runningNow = $derived(sortRunsByStartDesc(runningRuns).slice(0, 10));
     let upcomingTasks = $derived(
-        schedulingActive ? filterTaskOverviews(taskOverviews, "", "scheduled", "next_run") : [],
+        schedulingActive ? filterTaskOverviews(taskOverviews, "", "scheduled", "next_run").slice(0, 10) : [],
     );
     // Recent activity is for finished work; running runs have their own
     // "Running now" pane. Pending runs are excluded too: a scheduled run is
@@ -143,17 +143,17 @@
     const workerSort = (a: { controllerName: string; controllerId: string }, b: { controllerName: string; controllerId: string }) =>
         a.controllerName.localeCompare(b.controllerName) || a.controllerId.localeCompare(b.controllerId);
     let workerRunning = $derived(
-        workerOverview.runs.filter((run) => run.status === "running").sort(workerSort).slice(0, 10),
+        workerOverview.runs.filter((run) => run.status === "running").sort(workerSort).slice(0, Math.max(0, 10 - attentionTasks.length)),
     );
     let workerAttention = $derived(
-        workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "failed_to_execute"].includes(run.status)).sort(workerSort).slice(0, 10),
+        workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "failed_to_execute"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - runningNow.length)),
     );
     let workerRecent = $derived(
         workerOverview.runs.filter((run) => run.finishedAt || ["succeeded", "failed", "interrupted", "rejected", "failed_to_execute"].includes(run.status))
             .sort((a, b) => workerSort(a, b) || (b.finishedAt ?? b.dispatchedAt).localeCompare(a.finishedAt ?? a.dispatchedAt)).slice(0, 10),
     );
     let workerUpcoming = $derived(
-        workerOverview.schedules.slice().sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt)).slice(0, 10),
+        workerOverview.schedules.slice().sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt)).slice(0, Math.max(0, 10 - upcomingTasks.length)),
     );
     let workerFinishedSevenHours = $derived(
         workerOverview.runs.filter((run) => run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
