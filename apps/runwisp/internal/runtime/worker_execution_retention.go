@@ -44,7 +44,7 @@ func (r WorkerExecutionRetentionReport) String() string {
 // WorkerExecutionRetentionRepository is the bounded deletion operation needed
 // by the Controller's Worker execution history cleaner.
 type WorkerExecutionRetentionRepository interface {
-	CountWorkerExecutionRetentionRecords(context.Context) (WorkerExecutionRetentionCounts, error)
+	CountWorkerExecutionRetentionRecords(context.Context) (executions int64, outputRecords int64, err error)
 	DeleteWorkerExecutionsBefore(context.Context, time.Time, int) (int64, error)
 }
 
@@ -64,10 +64,11 @@ func NewWorkerExecutionRetentionCleaner(db WorkerExecutionRetentionRepository) *
 // batches. It stops promptly when the task is cancelled.
 func (c *WorkerExecutionRetentionCleaner) Clean(ctx context.Context) (WorkerExecutionRetentionReport, error) {
 	cutoff := time.Now().UTC().Add(-c.retention)
-	before, err := c.db.CountWorkerExecutionRetentionRecords(ctx)
+	beforeExecutions, beforeOutput, err := c.db.CountWorkerExecutionRetentionRecords(ctx)
 	if err != nil {
 		return WorkerExecutionRetentionReport{}, fmt.Errorf("count Worker execution records before cleanup: %w", err)
 	}
+	before := WorkerExecutionRetentionCounts{Executions: beforeExecutions, OutputRecords: beforeOutput}
 
 	var deletedExecutions int64
 	for ctx.Err() == nil {
@@ -85,10 +86,11 @@ func (c *WorkerExecutionRetentionCleaner) Clean(ctx context.Context) (WorkerExec
 		return WorkerExecutionRetentionReport{}, err
 	}
 
-	after, err := c.db.CountWorkerExecutionRetentionRecords(ctx)
+	afterExecutions, afterOutput, err := c.db.CountWorkerExecutionRetentionRecords(ctx)
 	if err != nil {
 		return WorkerExecutionRetentionReport{}, fmt.Errorf("count Worker execution records after cleanup: %w", err)
 	}
+	after := WorkerExecutionRetentionCounts{Executions: afterExecutions, OutputRecords: afterOutput}
 	report := WorkerExecutionRetentionReport{
 		Before: before, After: after,
 		DeletedExecutions: deletedExecutions,
