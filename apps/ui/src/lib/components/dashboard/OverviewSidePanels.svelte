@@ -89,7 +89,7 @@
      that casts its lift (theme.css `lift`), so none shadows its neighbour. -->
 <div class="grid grid-cols-1 gap-5 md:grid-cols-3 md:grid-rows-1">
     <div class="lift relative grid rounded-[3px]">
-        <Card padding="none" bodyClass="px-4 pt-6 pb-4">
+        <Card padding="none" height="34rem" class="flex flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
             {@render cardHeader(
                 "Needs attention",
                 attentionTasks.length + workerAttention.length,
@@ -99,7 +99,7 @@
             {#if attentionTasks.length === 0 && workerAttention.length === 0}
                 {@render emptyNote(ShieldCheck, "Nothing waiting for triage", true)}
             {:else}
-                <div class="mt-4 max-h-[27.75rem] space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
+                <div class="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
                     {#each attentionTasks as task (task.task.name)}
                         {@const statusConfig =
                             task.lastStatus && RUN_STATUS_CONFIG[task.lastStatus]}
@@ -232,6 +232,7 @@
     <div class="lift relative grid rounded-[3px]">
         <Card
             padding="none"
+            height="34rem"
             class="flex flex-col"
             bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4"
         >
