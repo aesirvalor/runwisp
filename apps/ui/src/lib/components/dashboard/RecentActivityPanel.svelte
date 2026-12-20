@@ -71,7 +71,7 @@
     );
 </script>
 
-<Card padding="lg" height="34rem" class="flex flex-col">
+<Card padding="lg" class="flex h-[34rem] flex-col">
     <div class="flex min-h-5 items-center justify-between gap-3">
         <Heading level={2} size="sm">Recent activity</Heading>
         <button
@@ -103,7 +103,6 @@
                     {@const suffix = instanceSuffix(run.instanceIndex, getInstanceCount(run.taskName))}
                     <button
                         data-run-id={run.id}
-                        animate:shift
                         use:arrival={motion.arrived(run.id)}
                         out:leave={() => true}
                         class="group flex w-full items-start gap-3 rounded-[3px] p-2.5 text-left hover:bevel-neutral"
