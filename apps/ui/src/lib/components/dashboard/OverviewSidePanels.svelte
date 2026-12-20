@@ -89,7 +89,7 @@
      that casts its lift (theme.css `lift`), so none shadows its neighbour. -->
 <div class="grid grid-cols-1 gap-5 md:grid-cols-3 md:grid-rows-1">
     <div class="lift relative grid rounded-[3px]">
-        <Card padding="none" height="34rem" class="flex flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
+        <Card padding="none" class="flex h-[34rem] flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
             {@render cardHeader(
                 "Needs attention",
                 attentionTasks.length + workerAttention.length,
@@ -166,7 +166,7 @@
     </div>
 
     <div class="lift relative grid rounded-[3px]">
-        <Card padding="none" height="34rem" class="flex flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
+        <Card padding="none" class="flex h-[34rem] flex-col" bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4">
             {@render cardHeader(
                 "Running now",
                 runningNow.length + workerRunning.length,
@@ -232,7 +232,6 @@
     <div class="lift relative grid rounded-[3px]">
         <Card
             padding="none"
-            height="34rem"
             class="flex flex-col"
             bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4"
         >
