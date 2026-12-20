@@ -147,14 +147,14 @@
         workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "timed_out"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - attentionTasks.length)),
     );
     let workerRecent = $derived(
-        workerOverview.runs.filter((run) => run.finishedAt || ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status))
+        workerOverview.runs.filter((run) => ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status))
             .sort((a, b) => workerSort(a, b) || (b.finishedAt ?? b.dispatchedAt).localeCompare(a.finishedAt ?? a.dispatchedAt)).slice(0, 10),
     );
     let workerUpcoming = $derived(
         workerOverview.schedules.slice().sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt)).slice(0, Math.max(0, 10 - upcomingTasks.length)),
     );
     let workerFinishedSevenHours = $derived(
-        workerOverview.runs.filter((run) => run.workerOnline && run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
+        workerOverview.runs.filter((run) => run.workerOnline && ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status) && run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
     );
 </script>
 
