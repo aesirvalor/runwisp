@@ -45,9 +45,30 @@
         motion: RunMotion;
     } = $props();
 
-    // Keep the dashboard panel compact even if a caller supplies more runs.
-    let visibleActivity = $derived(recentActivity.slice(0, 4));
-    let visibleWorkerActivity = $derived(workerRecent.slice(0, 4));
+    // Local and Worker completions share one four-row recent-activity window.
+    // This keeps the panel fixed while showing the newest events across both.
+    let combinedActivity = $derived(
+        [
+            ...recentActivity.map((run) => ({
+                kind: "local" as const,
+                at: new Date(run.startedAt ?? run.createdAt).getTime(),
+                run,
+            })),
+            ...workerRecent.map((run) => ({
+                kind: "worker" as const,
+                at: new Date(run.finishedAt ?? run.dispatchedAt).getTime(),
+                run,
+            })),
+        ]
+            .sort((a, b) => b.at - a.at)
+            .slice(0, 4),
+    );
+    let visibleActivity = $derived(
+        combinedActivity.filter((item) => item.kind === "local").map((item) => item.run),
+    );
+    let visibleWorkerActivity = $derived(
+        combinedActivity.filter((item) => item.kind === "worker").map((item) => item.run),
+    );
 </script>
 
 <Card padding="lg" height="34rem" class="flex flex-col">
