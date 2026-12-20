@@ -94,6 +94,7 @@
                         workerName: worker.name,
                         controllerName,
                         controllerId,
+                        workerOnline: worker.status === "online",
                         runId: run.runId,
                         executionName: run.executionName,
                         status: run.status,
