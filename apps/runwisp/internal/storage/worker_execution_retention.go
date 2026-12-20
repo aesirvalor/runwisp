@@ -8,19 +8,18 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/runwisp/runwisp/apps/runwisp/internal/runtime"
 )
 
 // CountWorkerExecutionRetentionRecords returns total metadata and output row counts.
-func (db *SQLiteDatabase) CountWorkerExecutionRetentionRecords(ctx context.Context) (runtime.WorkerExecutionRetentionCounts, error) {
-	var counts runtime.WorkerExecutionRetentionCounts
-	if err := db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM worker_executions").Scan(&counts.Executions); err != nil {
-		return counts, err
+func (db *SQLiteDatabase) CountWorkerExecutionRetentionRecords(ctx context.Context) (int64, int64, error) {
+	var executions, outputRecords int64
+	if err := db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM worker_executions").Scan(&executions); err != nil {
+		return 0, 0, err
 	}
-	if err := db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM worker_execution_output").Scan(&counts.OutputRecords); err != nil {
-		return counts, err
+	if err := db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM worker_execution_output").Scan(&outputRecords); err != nil {
+		return 0, 0, err
 	}
-	return counts, nil
+	return executions, outputRecords, nil
 }
 
 // DeleteWorkerExecutionsBefore removes at most limit terminal executions
