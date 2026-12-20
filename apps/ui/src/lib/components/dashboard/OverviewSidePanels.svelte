@@ -26,6 +26,7 @@
     } from "@runwisp/ui";
     import type { TaskOverview } from "./overview.js";
     import type { Run } from "@runwisp/common";
+    import type { WorkerOverviewRun, WorkerOverviewSchedule } from "./worker-overview";
     import { systemStore } from "$lib/stores";
     import {
         formatRunDurationLabel,
@@ -38,6 +39,10 @@
         attentionTasks,
         runningNow,
         upcomingTasks,
+        workerAttention = [],
+        workerRunning = [],
+        workerUpcoming = [],
+        onWorkerRunClick,
         now,
         onTaskClick,
         onRunClick,
@@ -46,6 +51,10 @@
         attentionTasks: TaskOverview[];
         runningNow: Run[];
         upcomingTasks: TaskOverview[];
+        workerAttention?: WorkerOverviewRun[];
+        workerRunning?: WorkerOverviewRun[];
+        workerUpcoming?: WorkerOverviewSchedule[];
+        onWorkerRunClick: (workerId: string, runId: string) => void;
         now: Date;
         onTaskClick: (taskName: string) => void;
         onRunClick: (taskName: string, runId: string) => void;
@@ -83,14 +92,14 @@
         <Card padding="none" bodyClass="px-4 pt-6 pb-4">
             {@render cardHeader(
                 "Needs attention",
-                attentionTasks.length,
-                attentionTasks.length > 0 ? "danger" : "success",
+                attentionTasks.length + workerAttention.length,
+                attentionTasks.length + workerAttention.length > 0 ? "danger" : "success",
             )}
 
-            {#if attentionTasks.length === 0}
+            {#if attentionTasks.length === 0 && workerAttention.length === 0}
                 {@render emptyNote(ShieldCheck, "Nothing waiting for triage", true)}
             {:else}
-                <div class="mt-4 space-y-2">
+                <div class="mt-4 max-h-[27.75rem] space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
                     {#each attentionTasks as task (task.task.name)}
                         {@const statusConfig =
                             task.lastStatus && RUN_STATUS_CONFIG[task.lastStatus]}
@@ -139,6 +148,42 @@
                             </div>
                         </TaskCard>
                     {/each}
+                    {#each workerAttention as run (run.workerId + run.runId)}
+                        <TaskCard accent="danger" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}</p>
+                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">{run.status.replaceAll("_", " ")} · {new Date(run.finishedAt ?? run.dispatchedAt).toLocaleString()}</p>
+                                </div>
+                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-danger" />
+                            </div>
+                        </TaskCard>
+                    {/each}
+                    {#each workerRunning as run (run.workerId + run.runId)}
+                        <TaskCard accent="wisp" onclick={() => onWorkerRunClick(run.workerId, run.runId)}>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-xs text-on-surface-muted">{run.controllerName}</p>
+                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{run.workerName} - {run.executionName}</p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(run.startedAt ?? run.dispatchedAt).toLocaleString()}</p>
+                                </div>
+                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-primary" />
+                            </div>
+                        </TaskCard>
+                    {/each}
+                    {#each workerUpcoming as item (item.workerId + item.executionId)}
+                        <TaskCard accent="aurora" onclick={() => onWorkerRunClick(item.workerId, "")}>
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-xs text-on-surface-muted">{item.controllerName}</p>
+                                    <p class="truncate font-mono text-sm font-medium text-on-surface">{item.workerName} - {item.executionName}</p>
+                                    <p class="mt-1 text-xs text-on-surface-muted">{new Date(item.nextRunAt).toLocaleString()}</p>
+                                </div>
+                                <ArrowRight size={14} class="shrink-0 text-on-surface-faint group-hover:text-info" />
+                            </div>
+                        </TaskCard>
+                    {/each}
                 </div>
             {/if}
         </Card>
@@ -148,14 +193,14 @@
         <Card padding="none" bodyClass="px-4 pt-6 pb-4">
             {@render cardHeader(
                 "Running now",
-                runningNow.length,
-                runningNow.length > 0 ? "primary" : "default",
+                runningNow.length + workerRunning.length,
+                runningNow.length + workerRunning.length > 0 ? "primary" : "default",
             )}
 
-            {#if runningNow.length === 0}
+            {#if runningNow.length === 0 && workerRunning.length === 0}
                 {@render emptyNote(Activity, "Nothing is running", false)}
             {:else}
-                <div class="mt-4 space-y-2">
+                <div class="mt-4 max-h-[27.75rem] space-y-2 overflow-y-auto [scrollbar-gutter:stable] pr-1">
                     {#each runningNow as run (run.id)}
                         {@const suffix = instanceSuffix(
                             run.instanceIndex,
@@ -202,11 +247,11 @@
             class="flex flex-col"
             bodyClass="flex min-h-0 flex-1 flex-col px-4 pt-6 pb-4"
         >
-            {@render cardHeader("Up next", upcomingTasks.length, "info")}
+            {@render cardHeader("Up next", upcomingTasks.length + workerUpcoming.length, "info")}
 
             {#if !systemStore.schedulingActive}
                 {@render emptyNote(RadioTower, "Scheduled by RunWisp Station", false)}
-            {:else if upcomingTasks.length === 0}
+            {:else if upcomingTasks.length === 0 && workerUpcoming.length === 0}
                 {@render emptyNote(Clock3, "No scheduled runs queued", false)}
             {:else}
                 <!-- Every scheduled task, scrolling inside the card: the cap keeps a
