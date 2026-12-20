@@ -141,7 +141,7 @@
     const workerSort = (a: { controllerName: string; controllerId: string }, b: { controllerName: string; controllerId: string }) =>
         a.controllerName.localeCompare(b.controllerName) || a.controllerId.localeCompare(b.controllerId);
     let workerRunning = $derived(
-        workerOverview.runs.filter((run) => run.status === "running").sort(workerSort).slice(0, Math.max(0, 10 - runningNow.length)),
+        workerOverview.runs.filter((run) => ["dispatched", "accepted", "running"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - runningNow.length)),
     );
     let workerAttention = $derived(
         workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "timed_out"].includes(run.status)).sort(workerSort).slice(0, Math.max(0, 10 - attentionTasks.length)),
@@ -154,7 +154,7 @@
         workerOverview.schedules.slice().sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt)).slice(0, Math.max(0, 10 - upcomingTasks.length)),
     );
     let workerFinishedSevenHours = $derived(
-        workerOverview.runs.filter((run) => run.workerOnline && ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status) && run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
+        workerOverview.runs.filter((run) => ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "rejected"].includes(run.status) && run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
     );
 </script>
 
