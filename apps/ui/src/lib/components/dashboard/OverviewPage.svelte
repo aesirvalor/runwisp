@@ -208,7 +208,7 @@
         if (!activity) return undefined;
 
         const since = new Date(activity.since).getTime();
-        const buckets = activity.buckets.map((bucket) => ({ ...bucket }));
+        const buckets = (activity.buckets ?? []).map((bucket) => ({ ...bucket }));
         for (const run of workerOverview.runs) {
             if (!run.finishedAt) continue;
             const finishedAt = new Date(run.finishedAt).getTime();
@@ -218,6 +218,7 @@
             }
 
             const bucket = buckets[bucketIndex];
+            if (!bucket) continue;
             if (run.status === "succeeded") bucket.succeeded += 1;
             else if (["failed", "timed_out", "interrupted", "rejected"].includes(run.status)) {
                 bucket.failed += 1;
