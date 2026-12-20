@@ -6,6 +6,8 @@ package executor
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 
 	"github.com/runwisp/runwisp/apps/runwisp/internal/model"
 )
@@ -14,7 +16,7 @@ import (
 // are registered by trusted bootstrap code and are not deserialized from
 // external execution definitions.
 type InternalBackend struct {
-	handler func(context.Context, string, *model.Task, *model.Run) error
+	handler func(context.Context, string, *model.Task, *model.Run) (string, error)
 }
 
 func (b *InternalBackend) Start(ctx context.Context, task *model.Task, run *model.Run, def model.ExecutionDef) (*Process, error) {
@@ -28,8 +30,12 @@ func (b *InternalBackend) Start(ctx context.Context, task *model.Task, run *mode
 	if internal.Handler == "" {
 		return nil, errors.New("internal execution handler name is empty")
 	}
-	if err := b.handler(ctx, internal.Handler, task, run); err != nil {
+	output, err := b.handler(ctx, internal.Handler, task, run)
+	if err != nil {
 		return nil, err
 	}
-	return &Process{Wait: func() (int, error) { return 0, nil }}, nil
+	return &Process{
+		Stdout: io.NopCloser(strings.NewReader(output)),
+		Wait:   func() (int, error) { return 0, nil },
+	}, nil
 }
