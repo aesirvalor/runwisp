@@ -22,6 +22,7 @@
     import type { DaemonStats, RunMotion } from "@runwisp/ui";
     import type { Run, RunActivity, Task } from "@runwisp/common";
     import { systemStore } from "$lib/stores";
+    import type { WorkerOverviewData, WorkerOverviewRun, WorkerOverviewSchedule } from "./worker-overview";
 
     const TASK_FILTERS: { value: OverviewTaskFilter; label: string }[] = [
         { value: "all", label: "All" },
@@ -59,6 +60,8 @@
         onViewAllRuns,
         onTaskClick,
         onRunClick,
+        workerOverview,
+        onWorkerRunClick,
         motion,
     }: {
         stats: DaemonStats;
@@ -74,6 +77,8 @@
         onViewAllRuns: () => void;
         onTaskClick: (taskName: string) => void;
         onRunClick: (taskName: string, runId: string) => void;
+        workerOverview: WorkerOverviewData;
+        onWorkerRunClick: (workerId: string, runId: string) => void;
         // Runs that finished live moments ago; they animate in.
         motion: RunMotion;
     } = $props();
@@ -135,6 +140,24 @@
         sortRunsByStartDesc(recentRuns.filter((run: Run) => run.status === "ended")),
     );
     let recentActivity = $derived(completedRuns.slice(0, RECENT_ACTIVITY_LIMIT));
+    const workerSort = (a: { controllerName: string; controllerId: string }, b: { controllerName: string; controllerId: string }) =>
+        a.controllerName.localeCompare(b.controllerName) || a.controllerId.localeCompare(b.controllerId);
+    let workerRunning = $derived(
+        workerOverview.runs.filter((run) => run.status === "running").sort(workerSort).slice(0, 10),
+    );
+    let workerAttention = $derived(
+        workerOverview.runs.filter((run) => ["failed", "interrupted", "rejected", "failed_to_execute"].includes(run.status)).sort(workerSort).slice(0, 10),
+    );
+    let workerRecent = $derived(
+        workerOverview.runs.filter((run) => run.finishedAt || ["succeeded", "failed", "interrupted", "rejected", "failed_to_execute"].includes(run.status))
+            .sort((a, b) => workerSort(a, b) || (b.finishedAt ?? b.dispatchedAt).localeCompare(a.finishedAt ?? a.dispatchedAt)).slice(0, 10),
+    );
+    let workerUpcoming = $derived(
+        workerOverview.schedules.slice().sort((a, b) => workerSort(a, b) || a.nextRunAt.localeCompare(b.nextRunAt)).slice(0, 10),
+    );
+    let workerFinishedSevenHours = $derived(
+        workerOverview.runs.filter((run) => run.finishedAt && new Date(run.finishedAt).getTime() >= ticker.now.getTime() - 7 * 60 * 60 * 1000).length,
+    );
 </script>
 
 <PageContainer variant="wide" class="space-y-5">
@@ -145,7 +168,7 @@
          its neighbour (the triage lists cast their own). -->
     <div class="grid grid-cols-1 gap-5 *:grid xl:grid-cols-[minmax(0,1fr)_320px]">
         <div class="lift relative rounded-[3px]">
-            <OverviewHero tasks={taskOverviews} {totalRuns} {activity} />
+            <OverviewHero tasks={taskOverviews} {totalRuns} {activity} workerFinishedCount={workerFinishedSevenHours} />
         </div>
 
         <div class="xl:col-start-1 xl:row-start-2">
@@ -156,6 +179,10 @@
                 now={ticker.now}
                 {onTaskClick}
                 {onRunClick}
+                {workerAttention}
+                {workerRunning}
+                {workerUpcoming}
+                {onWorkerRunClick}
                 {getInstanceCount}
             />
         </div>
@@ -167,6 +194,8 @@
         <div class="lift relative rounded-[3px] xl:col-start-2 xl:row-start-2">
             <RecentActivityPanel
                 {recentActivity}
+                {workerRecent}
+                onWorkerRunClick={onWorkerRunClick}
                 now={ticker.now}
                 {onRunClick}
                 {onViewAllRuns}
