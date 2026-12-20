@@ -6,6 +6,7 @@ export interface WorkerOverviewRun {
     workerName: string;
     controllerName: string;
     controllerId: string;
+    workerOnline: boolean;
     runId: string;
     executionName: string;
     status: string;
