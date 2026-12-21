@@ -970,6 +970,12 @@ func (w *daemonWire) toDaemon() (Daemon, error) {
 	if err := validateAPITokens(w.APITokens, w.ViewerAPITokens); err != nil {
 		return Daemon{}, err
 	}
+	tlsIPAddresses := make([]string, 0, len(w.TLSIPAddresses))
+	for _, address := range w.TLSIPAddresses {
+		if address = strings.TrimSpace(address); address != "" {
+			tlsIPAddresses = append(tlsIPAddresses, address)
+		}
+	}
 	checkUpdates := true
 	if w.CheckUpdates != nil {
 		checkUpdates = *w.CheckUpdates
@@ -986,7 +992,7 @@ func (w *daemonWire) toDaemon() (Daemon, error) {
 		TLS:             tlsMode,
 		TLSCert:         strings.TrimSpace(w.TLSCert),
 		TLSKey:          strings.TrimSpace(w.TLSKey),
-		TLSIPAddresses:  w.TLSIPAddresses,
+		TLSIPAddresses:  tlsIPAddresses,
 		TrustedProxies:  trustedProxies,
 		APITokens:       w.APITokens,
 		ViewerAPITokens: w.ViewerAPITokens,
