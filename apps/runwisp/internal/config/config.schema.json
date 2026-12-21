@@ -160,6 +160,7 @@
         "tls": { "type": "string", "default": "off", "description": "TLS mode for the HTTP server." },
         "tls_cert": { "type": "string", "description": "Path to the TLS certificate." },
         "tls_key": { "type": "string", "description": "Path to the TLS private key." },
+        "tls_ip_addresses": { "type": "array", "description": "Additional IPv4 or IPv6 addresses included in the automatically generated self-signed TLS certificate. Ignored when tls_cert/tls_key are supplied.", "items": { "type": "string", "format": "ip" } },
         "trusted_proxies": {
           "type": "array",
           "description": "CIDR allowlist of reverse proxies whose X-Forwarded-For is trusted. Catch-all ranges (0.0.0.0/0, ::/0) are rejected. RUNWISP_TRUSTED_PROXIES overrides this at daemon start.",
