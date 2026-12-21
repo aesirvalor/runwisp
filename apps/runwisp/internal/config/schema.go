@@ -288,6 +288,9 @@ type Daemon struct {
 	TLS            string
 	TLSCert        string
 	TLSKey         string
+	// TLSIPAddresses adds explicit IP addresses to the generated self-signed certificate SANs.
+	// It is ignored when tls_cert/tls_key provide a custom certificate.
+	TLSIPAddresses []string
 	// TrustedProxies is the CIDR allowlist for X-Forwarded-For. The daemon replaces it
 	// with RUNWISP_TRUSTED_PROXIES when set (ApplyDaemonEnv).
 	TrustedProxies []string
