@@ -117,6 +117,32 @@ run = "echo hi"
 		assert.Contains(t, err.Error(), "RUNWISP_TRUSTED_PROXIES")
 	})
 
+	t.Run("tls_ip_addresses accepts IPv4 and IPv6", func(t *testing.T) {
+		path := writeTOML(t, `
+[daemon]
+tls_ip_addresses = ["192.168.1.12", "2001:db8::1"]
+
+[tasks.t]
+run = "echo hi"
+`)
+		cfg, err := Load(path)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"192.168.1.12", "2001:db8::1"}, cfg.Daemon.TLSIPAddresses)
+	})
+
+	t.Run("tls_ip_addresses rejects non-IP values", func(t *testing.T) {
+		path := writeTOML(t, `
+[daemon]
+tls_ip_addresses = ["controller.local"]
+
+[tasks.t]
+run = "echo hi"
+`)
+		_, err := Load(path)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "daemon.tls_ip_addresses")
+	})
+
 	t.Run("trusted_proxies catch-all rejected at load", func(t *testing.T) {
 		path := writeTOML(t, `
 [daemon]
