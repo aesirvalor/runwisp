@@ -917,6 +917,7 @@ type daemonWire struct {
 	TLS            string   `toml:"tls,omitempty"`
 	TLSCert        string   `toml:"tls_cert,omitempty"`
 	TLSKey         string   `toml:"tls_key,omitempty"`
+	TLSIPAddresses []string `toml:"tls_ip_addresses,omitempty"`
 	TrustedProxies []string `toml:"trusted_proxies,omitempty"`
 	// APITokens and ViewerAPITokens are static bearer tokens for the REST API,
 	// full and read-only. Operators feed them through ${VAR} substitution.
@@ -985,6 +986,7 @@ func (w *daemonWire) toDaemon() (Daemon, error) {
 		TLS:             tlsMode,
 		TLSCert:         strings.TrimSpace(w.TLSCert),
 		TLSKey:          strings.TrimSpace(w.TLSKey),
+		TLSIPAddresses:  w.TLSIPAddresses,
 		TrustedProxies:  trustedProxies,
 		APITokens:       w.APITokens,
 		ViewerAPITokens: w.ViewerAPITokens,
