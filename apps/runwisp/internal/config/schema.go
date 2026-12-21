@@ -260,7 +260,8 @@ type NotificationRoute struct {
 //
 // TLS is "off" (default, plain HTTP) or "auto" (plain HTTP on loopback,
 // self-signed HTTPS on a non-loopback bind). TLSCert/TLSKey, when both set,
-// take precedence over auto self-signing on any bind.
+// take precedence over auto self-signing on any bind. TLSIPAddresses adds
+// explicit IP SANs to the generated certificate and requires a restart to apply.
 type Daemon struct {
 	Name string
 	// AllowStationDispatch lets the station run ad-hoc work here, and
@@ -288,6 +289,9 @@ type Daemon struct {
 	TLS            string
 	TLSCert        string
 	TLSKey         string
+	// TLSIPAddresses adds explicit IP addresses to the generated self-signed certificate SANs.
+	// It is ignored when tls_cert/tls_key provide a custom certificate.
+	TLSIPAddresses []string
 	// TrustedProxies is the CIDR allowlist for X-Forwarded-For. The daemon replaces it
 	// with RUNWISP_TRUSTED_PROXIES when set (ApplyDaemonEnv).
 	TrustedProxies []string

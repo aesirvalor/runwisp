@@ -917,6 +917,7 @@ type daemonWire struct {
 	TLS            string   `toml:"tls,omitempty"`
 	TLSCert        string   `toml:"tls_cert,omitempty"`
 	TLSKey         string   `toml:"tls_key,omitempty"`
+	TLSIPAddresses []string `toml:"tls_ip_addresses,omitempty"`
 	TrustedProxies []string `toml:"trusted_proxies,omitempty"`
 	// APITokens and ViewerAPITokens are static bearer tokens for the REST API,
 	// full and read-only. Operators feed them through ${VAR} substitution.
@@ -969,6 +970,12 @@ func (w *daemonWire) toDaemon() (Daemon, error) {
 	if err := validateAPITokens(w.APITokens, w.ViewerAPITokens); err != nil {
 		return Daemon{}, err
 	}
+	tlsIPAddresses := make([]string, 0, len(w.TLSIPAddresses))
+	for _, address := range w.TLSIPAddresses {
+		if address = strings.TrimSpace(address); address != "" {
+			tlsIPAddresses = append(tlsIPAddresses, address)
+		}
+	}
 	checkUpdates := true
 	if w.CheckUpdates != nil {
 		checkUpdates = *w.CheckUpdates
@@ -985,6 +992,7 @@ func (w *daemonWire) toDaemon() (Daemon, error) {
 		TLS:             tlsMode,
 		TLSCert:         strings.TrimSpace(w.TLSCert),
 		TLSKey:          strings.TrimSpace(w.TLSKey),
+		TLSIPAddresses:  tlsIPAddresses,
 		TrustedProxies:  trustedProxies,
 		APITokens:       w.APITokens,
 		ViewerAPITokens: w.ViewerAPITokens,

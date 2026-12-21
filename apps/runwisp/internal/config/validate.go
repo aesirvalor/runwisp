@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"regexp"
 	"slices"
 	"strconv"
@@ -74,6 +75,12 @@ func validateDefaults(d *Defaults) error {
 // must exist and load as a usable key pair, so a typo'd path fails at boot
 // rather than when the first HTTPS request arrives.
 func validateTLS(d *Daemon) error {
+	for i, address := range d.TLSIPAddresses {
+		address = strings.TrimSpace(address)
+		if net.ParseIP(address) == nil {
+			return fmt.Errorf("invalid daemon.tls_ip_addresses[%d]: %q is not a valid IPv4 or IPv6 address", i, d.TLSIPAddresses[i])
+		}
+	}
 	// "" is the not-yet-defaulted state (ApplyDefaults fills it with "off");
 	// accept it so Validate is order-independent with respect to ApplyDefaults.
 	switch d.TLS {
