@@ -46,7 +46,8 @@ func resolveTLS(f Flags, d config.Daemon) (tlsSetup, error) {
 		return tlsSetup{CertPath: d.TLSCert, KeyPath: d.TLSKey, Scheme: "https", Fingerprint: fp}, nil
 	}
 
-	certPath, keyPath, err := tlscert.EnsureSelfSigned(f.DataDir, tlscert.DefaultHosts(f.Host))
+	hosts := append(tlscert.DefaultHosts(f.Host), d.TLSIPAddresses...)
+	certPath, keyPath, err := tlscert.EnsureSelfSigned(f.DataDir, hosts)
 	if err != nil {
 		return tlsSetup{}, fmt.Errorf("generate self-signed certificate: %w", err)
 	}
