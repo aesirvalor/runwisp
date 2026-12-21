@@ -6,15 +6,7 @@
     import { slide } from "svelte/transition";
     import { Button, Link, LinkButton, Textarea } from "@runwisp/ui";
     import { feedbackStore, systemStore } from "$lib/stores";
-    import {
-        MIN_UPTIME_MS,
-        MOODS,
-        REPO_URL,
-        isPositive,
-        sendFeedback,
-        type FeedbackBody,
-        type Mood,
-    } from "./feedback";
+    import { MOODS, REPO_URL, isPositive, type FeedbackBody, type Mood } from "./feedback";
 
     let step = $state<"rate" | "message" | "thanks">("rate");
     // raw: MOODS entries are compared by identity.
@@ -27,28 +19,14 @@
 
     // Pop up once the daemon has been up for an hour, even mid-session.
     // startedAt/checkUpdates only change on the one-shot /api/daemon seed.
-    $effect(() => {
-        const { startedAt, checkUpdates } = systemStore;
-        if (!checkUpdates || startedAt === 0) return;
-        const delay = Math.max(0, startedAt + MIN_UPTIME_MS - Date.now());
-        const timer = setTimeout(() => {
-            feedbackStore.autoOpen({ startedAt, checkUpdates });
-        }, delay);
-        return () => {
-            clearTimeout(timer);
-        };
-    });
+    // strip out auto popup checkupdate and feedback
 
     async function submit(body: FeedbackBody, next: "message" | "thanks") {
         sending = true;
         error = "";
-        const res = await sendFeedback(body, systemStore.version);
-        sending = false;
-        if (!res.ok) {
-            error = res.error;
-            return;
-        }
-        if ("rating" in body) feedbackStore.markSubmitted();
+        console.log("test", body);
+        // remove submitfeedback
+        feedbackStore.markSubmitted();
         step = next;
     }
 

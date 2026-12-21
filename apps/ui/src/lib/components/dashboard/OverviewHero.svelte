@@ -256,7 +256,9 @@
                     {formatCompactCount(totalRuns)} all time · up {systemStore.uptime}
                 </p>
                 <p class="font-mono text-xs whitespace-nowrap text-on-surface-muted tabular-nums">
-                    {formatCompactCount(workerSucceededCount)} succeeded · {formatCompactCount(workerFailedCount)} failed · last 7h
+                    {formatCompactCount(workerSucceededCount)} succeeded · {formatCompactCount(
+                        workerFailedCount,
+                    )} failed · last 7h
                 </p>
             </div>
         </div>
