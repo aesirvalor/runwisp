@@ -167,7 +167,7 @@ func TestConnectRejectsServerWithoutWorkerSubprotocol(t *testing.T) {
 }
 
 
-func TestConnectTrustsConfiguredControllerCA(t *testing.T) {
+func TestConnectTrustsDefaultControllerCA(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 			Subprotocols: []string{workerSubprotocol},
@@ -190,17 +190,23 @@ func TestConnectTrustsConfiguredControllerCA(t *testing.T) {
 	}))
 	defer server.Close()
 
-	caPath := filepath.Join(t.TempDir(), "controller-ca.crt")
+	workDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workDir, ".runwisp", "tls"), 0700); err != nil { t.Fatal(err) }
+	caPath := filepath.Join(workDir, ".runwisp", "tls", "cert.pem")
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	if err := os.WriteFile(caPath, certPEM, 0600); err != nil {
 		t.Fatal(err)
 	}
+	oldWD, err := os.Getwd()
+	if err != nil { t.Fatal(err) }
+	if err := os.Chdir(workDir); err != nil { t.Fatal(err) }
+	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 	serverURL, err := url.Parse(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := Config{
-		ControllerURL: serverURL, CAFile: caPath, WorkerID: "worker-123",
+		ControllerURL: serverURL, WorkerID: "worker-123",
 		Credential: "test-worker-token", Version: "1.0.0", Concurrency: 1,
 	}
 	connection, err := Connect(context.Background(), cfg)
@@ -210,14 +216,29 @@ func TestConnectTrustsConfiguredControllerCA(t *testing.T) {
 	defer connection.Close()
 }
 
-func TestControllerHTTPClientRejectsInvalidCAFile(t *testing.T) {
-	controllerURL, parseErr := url.Parse("https://controller.example.com")
-	if parseErr != nil {
-		t.Fatal(parseErr)
-	}
-	cfg := Config{ControllerURL: controllerURL, CAFile: filepath.Join(t.TempDir(), "missing.crt")}
-	_, err := controllerHTTPClient(cfg)
-	if err == nil {
-		t.Fatal("expected missing CA file to be rejected")
-	}
+func TestControllerHTTPClientFallsBackWhenDefaultCAIsMissing(t *testing.T) {
+	workDir := t.TempDir()
+	oldWD, err := os.Getwd()
+	if err != nil { t.Fatal(err) }
+	if err := os.Chdir(workDir); err != nil { t.Fatal(err) }
+	t.Cleanup(func() { _ = os.Chdir(oldWD) })
+	controllerURL, err := url.Parse("https://controller.example.com")
+	if err != nil { t.Fatal(err) }
+	client, err := controllerHTTPClient(Config{ControllerURL: controllerURL})
+	if err != nil { t.Fatalf("missing optional CA should fall back to system roots: %v", err) }
+	client.CloseIdleConnections()
+}
+
+func TestControllerHTTPClientRejectsInvalidDefaultCA(t *testing.T) {
+	workDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(workDir, ".runwisp", "tls"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(workDir, ".runwisp", "tls", "cert.pem"), []byte("not a certificate"), 0600); err != nil { t.Fatal(err) }
+	oldWD, err := os.Getwd()
+	if err != nil { t.Fatal(err) }
+	if err := os.Chdir(workDir); err != nil { t.Fatal(err) }
+	t.Cleanup(func() { _ = os.Chdir(oldWD) })
+	controllerURL, err := url.Parse("https://controller.example.com")
+	if err != nil { t.Fatal(err) }
+	_, err = controllerHTTPClient(Config{ControllerURL: controllerURL})
+	if err == nil { t.Fatal("expected invalid default CA file to be rejected") }
 }

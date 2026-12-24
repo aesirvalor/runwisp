@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 )
 
 const (
+	defaultControllerCAPath = "./.runwisp/tls/cert.pem"
 	workerSubprotocol = "runwisp.worker.v1"
 	handshakeTimeout  = 20 * time.Second
 	maxHandshakeFrame = 64 * 1024
@@ -221,29 +223,35 @@ func newBootID() (string, error) {
 
 
 // controllerHTTPClient builds an HTTP client that verifies the Controller
-// certificate using the system roots and, when configured, an additional CA.
+// certificate using system roots and, when present, the default RunWisp CA.
 func controllerHTTPClient(cfg Config) (*http.Client, error) {
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return nil, fmt.Errorf("default HTTP transport has unexpected type %T", http.DefaultTransport)
 	}
 	transport = transport.Clone()
-	if cfg.ControllerURL != nil && cfg.ControllerURL.Scheme == "https" && cfg.CAFile != "" {
-		pem, err := os.ReadFile(filepath.Clean(cfg.CAFile))
-		if err != nil {
-			return nil, fmt.Errorf("read controller CA file %q: %w", cfg.CAFile, err)
-		}
-		roots, err := x509.SystemCertPool()
-		if err != nil || roots == nil {
-			roots = x509.NewCertPool()
-		}
-		if !roots.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("controller CA file %q contains no valid PEM certificates", cfg.CAFile)
-		}
-		transport.TLSClientConfig = &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			RootCAs:    roots,
-		}
+	if cfg.ControllerURL == nil || cfg.ControllerURL.Scheme != "https" {
+		return &http.Client{Transport: transport}, nil
+	}
+
+	pemData, err := os.ReadFile(filepath.Clean(defaultControllerCAPath))
+	if errors.Is(err, os.ErrNotExist) {
+		return &http.Client{Transport: transport}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read default controller CA file %q: %w", defaultControllerCAPath, err)
+	}
+
+	roots, err := x509.SystemCertPool()
+	if err != nil || roots == nil {
+		roots = x509.NewCertPool()
+	}
+	if !roots.AppendCertsFromPEM(pemData) {
+		return nil, fmt.Errorf("default controller CA file %q contains no valid PEM certificates", defaultControllerCAPath)
+	}
+	transport.TLSClientConfig = &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    roots,
 	}
 	return &http.Client{Transport: transport}, nil
 }
