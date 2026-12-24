@@ -9,8 +9,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -25,9 +25,9 @@ import (
 
 const (
 	defaultControllerCAPath = "./.runwisp/tls/cert.pem"
-	workerSubprotocol = "runwisp.worker.v1"
-	handshakeTimeout  = 20 * time.Second
-	maxHandshakeFrame = 64 * 1024
+	workerSubprotocol       = "runwisp.worker.v1"
+	handshakeTimeout        = 20 * time.Second
+	maxHandshakeFrame       = 64 * 1024
 )
 
 // Connection is an authenticated Worker session after the Controller has
@@ -220,7 +220,6 @@ func newBootID() (string, error) {
 	}
 	return hex.EncodeToString(bootIDBytes), nil
 }
-
 
 // controllerHTTPClient builds an HTTP client that verifies the Controller
 // certificate using system roots and, when present, the default RunWisp CA.
