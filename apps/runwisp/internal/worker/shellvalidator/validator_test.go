@@ -64,7 +64,9 @@ func TestValidateRejectsCommandStringFlagVariants(t *testing.T) {
 		"bash -c true",
 		"bash -lc true",
 		"bash -xec true",
+		"bash \"$FLAGS\" script.sh",
 		"sh --command true",
+		"sh \"-c\" true",
 	} {
 		if err := Validate(script); err == nil {
 			t.Errorf("Validate(%q) unexpectedly succeeded", script)
