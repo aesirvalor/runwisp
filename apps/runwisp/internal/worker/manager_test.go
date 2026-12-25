@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -662,4 +663,58 @@ func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 		for manager.ActiveCount() != 0 && time.Now().Before(deadline) { time.Sleep(time.Millisecond) }
 	}
 	if manager.ActiveCount() != 0 { t.Fatal("execution remained active after completion") }
+}
+
+
+func TestManagerReportsValidationFailureAsGenericCompletedRun(t *testing.T) {
+	store, err := OpenRunStore(t.TempDir() + "/worker.db")
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+	conn, messages := newManagerTestConnection(t)
+	conn.Manager, conn.RunStore = manager, store
+	manager.AttachSession(conn)
+
+	marker := t.TempDir() + "/must-not-exist"
+	dispatch := workerprotocol.WorkerExecutionDispatch{
+		RunID: "manager-run-validation-failed", TaskID: "task-validation",
+		TaskName: "Validation failure", Script: "sudo touch " + marker,
+	}
+	payload, err := json.Marshal(dispatch)
+	if err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+
+	accepted := nextManagerMessage(t, messages)
+	if accepted.Type != "execution:accepted" {
+		t.Fatalf("first message = %q, want execution:accepted", accepted.Type)
+	}
+	completedMessage := nextManagerMessage(t, messages)
+	if completedMessage.Type != "execution:completed" {
+		t.Fatalf("second message = %q, want execution:completed", completedMessage.Type)
+	}
+	var completed workerprotocol.WorkerExecutionCompleted
+	if err := json.Unmarshal(completedMessage.Data, &completed); err != nil { t.Fatal(err) }
+	if completed.Status != workerprotocol.StatusFailed || completed.Error != "reported!" {
+		t.Fatalf("unexpected validation completion: %+v", completed)
+	}
+	if completed.LastOutputSequence != -1 {
+		t.Fatalf("last output sequence = %d, want -1", completed.LastOutputSequence)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("rejected script created marker file; stat error = %v", err)
+	}
+	record, err := store.GetRun(context.Background(), dispatch.RunID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != RunStatusFailed || record.Error != "reported!" || record.StartedAt != nil {
+		t.Fatalf("unexpected durable validation-failure record: %+v", record)
+	}
+	pending, err := store.ListPendingCompletions(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(pending) != 1 || pending[0].RunID != dispatch.RunID || pending[0].Error != "reported!" {
+		t.Fatalf("validation completion was not retained in the durable outbox: %+v", pending)
+	}
 }
