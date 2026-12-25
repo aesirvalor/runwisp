@@ -3,11 +3,14 @@
 
 package shellvalidator
 
+import "strings"
+
 // blockedCommands contains commands that a dispatched task must not invoke.
 // Matching is performed against the executable basename, so absolute paths
 // do not bypass the policy.
 var blockedCommands = map[string]struct{}{
 	"su": {}, "sudo": {}, "doas": {}, "runuser": {},
+	"sh": {}, "bash": {}, "dash": {}, "zsh": {}, "ksh": {}, "mksh": {}, "fish": {},
 	"pwd": {}, "whoami": {}, "chown": {}, "chmod": {}, "tail": {},
 	"ssh": {}, "scp": {}, "apt": {}, "apt-get": {}, "pacman": {},
 	"dnf": {}, "dpkg": {}, "cd": {}, "adduser": {}, "useradd": {},
@@ -36,6 +39,8 @@ var blockedCommands = map[string]struct{}{
 
 // BlockedCommand reports whether name is explicitly denied by the policy.
 func BlockedCommand(name string) bool {
-	_, blocked := blockedCommands[name]
-	return blocked
+	if _, blocked := blockedCommands[name]; blocked {
+		return true
+	}
+	return strings.HasPrefix(name, "python3.") || name == "python2"
 }
