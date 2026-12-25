@@ -18,7 +18,7 @@ var blockedCommands = map[string]struct{}{
 
 	// Prevent common indirect execution and script-loading paths from
 	// hiding a blocked executable from the syntax-tree inspection.
-	"command": {}, "builtin": {}, "exec": {}, "source": {}, "xargs": {},
+	"command": {}, "builtin": {}, "exec": {}, "source": {}, ".": {}, "xargs": {},
 	"find": {}, "env": {}, "nohup": {}, "setsid": {}, "timeout": {},
 	"awk": {}, "gawk": {}, "mawk": {}, "perl": {}, "ruby": {},
 	"node": {}, "nodejs": {}, "php": {}, "lua": {},
@@ -26,7 +26,7 @@ var blockedCommands = map[string]struct{}{
 	// Decoders and cryptographic tools are denied to prevent scripts from
 	// turning encoded/encrypted file contents into executable text.
 	"base64": {}, "openssl": {}, "gpg": {}, "gpg2": {}, "age": {},
-	"xxd": {}, "uudecode": {}, "uudeview": {}, "iconv": {},
+	"xxd": {}, "uudecode": {}, "uudeview": {}, "iconv": {}, "od": {}, "hexdump": {}, "strings": {},
 }
 
 // BlockedCommand reports whether name is explicitly denied by the policy.
