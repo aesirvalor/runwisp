@@ -48,8 +48,8 @@ func Validate(script string) error {
 			validationErr = fmt.Errorf("prohibited command %q", name)
 			return false
 		}
-		if (name == "sh" || name == "bash") && hasCommandStringFlag(call.Args[1:]) {
-			validationErr = fmt.Errorf("%s -c execution is not allowed", name)
+		if name == "sh" || name == "bash" {
+			validationErr = fmt.Errorf("nested %s execution is not allowed", name)
 			return false
 		}
 		return true
@@ -57,43 +57,3 @@ func Validate(script string) error {
 	return validationErr
 }
 
-func hasCommandStringFlag(args []*syntax.Word) bool {
-	for _, arg := range args {
-		value, literal := staticWordValue(arg)
-		if !literal {
-			return true
-		}
-		if value == "--command" || value == "--command-string" || strings.HasPrefix(value, "--command=") {
-			return true
-		}
-		if strings.HasPrefix(value, "-") && !strings.HasPrefix(value, "--") &&
-			strings.Contains(value[1:], "c") {
-			return true
-		}
-	}
-	return false
-}
-
-func staticWordValue(word *syntax.Word) (string, bool) {
-	var value strings.Builder
-	var appendParts func([]syntax.WordPart) bool
-	appendParts = func(parts []syntax.WordPart) bool {
-		for _, part := range parts {
-			switch part := part.(type) {
-			case *syntax.Lit:
-				value.WriteString(part.Value)
-			case *syntax.SglQuoted:
-				value.WriteString(part.Value)
-			case *syntax.DblQuoted:
-				if !appendParts(part.Parts) { return false }
-			default:
-				return false
-			}
-		}
-		return true
-	}
-	if word == nil || !appendParts(word.Parts) {
-		return "", false
-	}
-	return value.String(), true
-}
