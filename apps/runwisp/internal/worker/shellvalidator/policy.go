@@ -19,9 +19,14 @@ var blockedCommands = map[string]struct{}{
 	// Prevent common indirect execution and script-loading paths from
 	// hiding a blocked executable from the syntax-tree inspection.
 	"command": {}, "builtin": {}, "exec": {}, "source": {}, ".": {}, "xargs": {},
+	"alias": {}, "unalias": {}, "hash": {}, "trap": {}, "sed": {},
 	"find": {}, "env": {}, "nohup": {}, "setsid": {}, "timeout": {},
 	"awk": {}, "gawk": {}, "mawk": {}, "perl": {}, "ruby": {},
 	"node": {}, "nodejs": {}, "php": {}, "lua": {}, "busybox": {}, "toybox": {},
+	"systemctl": {}, "service": {}, "init": {}, "reboot": {}, "shutdown": {},
+	"mount": {}, "umount": {}, "fdisk": {}, "mkfs": {}, "iptables": {}, "nft": {},
+	"crontab": {}, "at": {}, "userdel": {}, "groupadd": {}, "groupdel": {},
+	"nc": {}, "ncat": {}, "netcat": {}, "socat": {}, "docker": {}, "podman": {}, "kubectl": {},
 
 	// Decoders and cryptographic tools are denied to prevent scripts from
 	// turning encoded/encrypted file contents into executable text.
