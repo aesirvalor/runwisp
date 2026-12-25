@@ -717,4 +717,22 @@ func TestManagerReportsValidationFailureAsGenericCompletedRun(t *testing.T) {
 	if len(pending) != 1 || pending[0].RunID != dispatch.RunID || pending[0].Error != "reported!" {
 		t.Fatalf("validation completion was not retained in the durable outbox: %+v", pending)
 	}
+
+	replayConn, replayMessages := newManagerTestConnection(t)
+	manager.AttachSession(replayConn)
+	if err := manager.ReplayCompleted(context.Background(), replayConn); err != nil {
+		t.Fatalf("replay validation completion: %v", err)
+	}
+	if message := nextManagerMessage(t, replayMessages); message.Type != "execution:accepted" {
+		t.Fatalf("first replay message = %q, want execution:accepted", message.Type)
+	}
+	replayed := nextManagerMessage(t, replayMessages)
+	if replayed.Type != "execution:completed" {
+		t.Fatalf("second replay message = %q, want execution:completed", replayed.Type)
+	}
+	var replayedCompletion workerprotocol.WorkerExecutionCompleted
+	if err := json.Unmarshal(replayed.Data, &replayedCompletion); err != nil { t.Fatal(err) }
+	if replayedCompletion.Error != "reported!" || replayedCompletion.Status != workerprotocol.StatusFailed {
+		t.Fatalf("unexpected replayed validation completion: %+v", replayedCompletion)
+	}
 }
