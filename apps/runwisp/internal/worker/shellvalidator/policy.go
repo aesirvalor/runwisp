@@ -21,7 +21,7 @@ var blockedCommands = map[string]struct{}{
 	"command": {}, "builtin": {}, "exec": {}, "source": {}, ".": {}, "xargs": {},
 	"find": {}, "env": {}, "nohup": {}, "setsid": {}, "timeout": {},
 	"awk": {}, "gawk": {}, "mawk": {}, "perl": {}, "ruby": {},
-	"node": {}, "nodejs": {}, "php": {}, "lua": {},
+	"node": {}, "nodejs": {}, "php": {}, "lua": {}, "busybox": {}, "toybox": {},
 
 	// Decoders and cryptographic tools are denied to prevent scripts from
 	// turning encoded/encrypted file contents into executable text.
