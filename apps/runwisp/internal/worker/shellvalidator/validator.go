@@ -61,7 +61,7 @@ func hasCommandStringFlag(args []*syntax.Word) bool {
 	for _, arg := range args {
 		value, literal := staticWordValue(arg)
 		if !literal {
-			continue
+			return true
 		}
 		if value == "--command" || value == "--command-string" || strings.HasPrefix(value, "--command=") {
 			return true
