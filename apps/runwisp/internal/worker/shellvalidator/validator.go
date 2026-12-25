@@ -48,10 +48,6 @@ func Validate(script string) error {
 			validationErr = fmt.Errorf("prohibited command %q", name)
 			return false
 		}
-		if name == "sh" || name == "bash" {
-			validationErr = fmt.Errorf("nested %s execution is not allowed", name)
-			return false
-		}
 		return true
 	})
 	return validationErr
