@@ -30,7 +30,6 @@ type fileConfig struct {
 	} `yaml:"worker"`
 	Controller struct {
 		URL           string `yaml:"url"`
-		CAFile        string `yaml:"ca_file"`
 		AllowInsecure bool   `yaml:"allow_insecure"`
 	} `yaml:"controller"`
 	Execution struct {
@@ -49,7 +48,6 @@ type fileConfig struct {
 type Config struct {
 	WorkerID      string
 	ControllerURL *url.URL
-	CAFile        string
 	Credential    string
 	Version       string
 	Concurrency   int
@@ -159,7 +157,6 @@ func LoadConfig(version, configPath string) (Config, error) {
 	return Config{
 		WorkerID:      workerID,
 		ControllerURL: controllerURL,
-		CAFile:        strings.TrimSpace(raw.Controller.CAFile),
 		Credential:    credential,
 		Version:       version,
 		Concurrency:   concurrency,
@@ -182,9 +179,7 @@ worker:
 
 controller:
   url: "https://your-controller.example.com"
-  # Optional PEM-encoded CA certificate used to verify a self-signed Controller.
-  ca_file: ""
-  allow_insecure: false
+    allow_insecure: false
 
 execution:
   concurrency: 1
