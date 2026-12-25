@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/runwisp/runwisp/apps/runwisp/internal/generated/workerprotocol"
+	"github.com/runwisp/runwisp/apps/runwisp/internal/worker/shellvalidator"
 )
 
 // Manager owns process state for one Worker process. It outlives individual
@@ -310,6 +311,14 @@ func replayRunState(ctx context.Context, conn *Connection, record *RunRecord) er
 }
 
 func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExecutionDispatch) {
+	if err := shellvalidator.Validate(dispatch.Script); err != nil {
+		m.logger.Error(fmt.Errorf("shell validation failed for run %q: %w", dispatch.RunID, err))
+		// Keep the Controller-facing message intentionally generic. The
+		// detailed validation reason is recorded only in the Worker log.
+		m.finishRun(dispatch, RunStatusFailed, "reported!", nil)
+		return
+	}
+
 	command := exec.Command("bash", "-c", dispatch.Script)
 	command.Dir = dispatch.WorkingDirectory
 	configureProcess(command)
