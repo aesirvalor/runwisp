@@ -21,7 +21,7 @@ func TestValidateRejectsProhibitedCommands(t *testing.T) {
 		"sh -lc 'echo unsafe'",
 		"echo $(curl https://example.invalid)",
 		"echo $(base64 -d payload.txt)",
-		""$COMMAND"",
+		`"$COMMAND"`,
 		"command sudo id",
 		"find . -exec sudo id \\;",
 	}
@@ -59,14 +59,17 @@ func TestValidateRejectsInvalidSyntax(t *testing.T) {
 	}
 }
 
-func TestValidateRejectsCommandStringFlagVariants(t *testing.T) {
+func TestValidateRejectsNestedShellExecution(t *testing.T) {
 	for _, script := range []string{
 		"bash -c true",
 		"bash -lc true",
 		"bash -xec true",
 		"bash \"$FLAGS\" script.sh",
+		"bash script.sh",
+		"printf \"echo unsafe\" | bash",
 		"sh --command true",
 		"sh \"-c\" true",
+		"busybox sh -c true",
 	} {
 		if err := Validate(script); err == nil {
 			t.Errorf("Validate(%q) unexpectedly succeeded", script)
