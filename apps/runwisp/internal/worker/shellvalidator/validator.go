@@ -59,8 +59,11 @@ func Validate(script string) error {
 
 func hasCommandStringFlag(args []*syntax.Word) bool {
 	for _, arg := range args {
-		value := arg.Lit()
-		if value == "--command" || value == "--command-string" {
+		value, literal := staticWordValue(arg)
+		if !literal {
+			continue
+		}
+		if value == "--command" || value == "--command-string" || strings.HasPrefix(value, "--command=") {
 			return true
 		}
 		if strings.HasPrefix(value, "-") && !strings.HasPrefix(value, "--") &&
@@ -69,4 +72,28 @@ func hasCommandStringFlag(args []*syntax.Word) bool {
 		}
 	}
 	return false
+}
+
+func staticWordValue(word *syntax.Word) (string, bool) {
+	var value strings.Builder
+	var appendParts func([]syntax.WordPart) bool
+	appendParts = func(parts []syntax.WordPart) bool {
+		for _, part := range parts {
+			switch part := part.(type) {
+			case *syntax.Lit:
+				value.WriteString(part.Value)
+			case *syntax.SglQuoted:
+				value.WriteString(part.Value)
+			case *syntax.DblQuoted:
+				if !appendParts(part.Parts) { return false }
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	if word == nil || !appendParts(word.Parts) {
+		return "", false
+	}
+	return value.String(), true
 }
