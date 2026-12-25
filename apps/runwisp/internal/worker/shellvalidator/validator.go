@@ -13,8 +13,8 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// Validate parses script as Bash and rejects syntax that cannot be safely
-// inspected, prohibited commands, and nested sh/bash -c execution.
+// Validate parses script as Bash and rejects dynamic command names, prohibited
+// commands, and nested shell interpreter invocations.
 func Validate(script string) error {
 	if strings.TrimSpace(script) == "" {
 		return fmt.Errorf("script is empty")
