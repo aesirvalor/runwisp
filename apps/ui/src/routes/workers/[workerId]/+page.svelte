@@ -40,6 +40,14 @@
     let credentialError = $state<string | null>(null);
     let copiedToken = $state(false);
 
+    $effect(() => {
+        if (!credentialError) return;
+        const timeout = setTimeout(() => {
+            credentialError = null;
+        }, 5_000);
+        return () => clearTimeout(timeout);
+    });
+
     type WorkerRun = NonNullable<Awaited<ReturnType<typeof workersApi.getRuns>>["items"]>[number];
     let runHistory = $state<WorkerRun[]>([]);
     let nextRunsOffset = $state<number | null>(null);
