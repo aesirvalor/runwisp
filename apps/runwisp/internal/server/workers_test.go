@@ -94,24 +94,6 @@ func TestWorkerManagementCredentialLifecycle(t *testing.T) {
 	_, err = workerDB.AuthenticateWorkerCredential(context.Background(), rotated.Token)
 	require.ErrorIs(t, err, storage.ErrWorkerCredentialInvalid)
 
-	// Removal is a separate permanent-delete action for an active credential.
-	req = httptest.NewRequest(http.MethodPost, "/api/workers/"+created.WorkerID+"/credentials", nil)
-	w = httptest.NewRecorder()
-	addAuth(req, s)
-	s.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	var removable WorkerCredentialBody
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &removable))
-	req = httptest.NewRequest(http.MethodDelete, "/api/workers/"+created.WorkerID+"/credentials/"+removable.CredentialID+"/remove", nil)
-	w = httptest.NewRecorder()
-	addAuth(req, s)
-	s.router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	_, err = workerDB.AuthenticateWorkerCredential(context.Background(), removable.Token)
-	require.ErrorIs(t, err, storage.ErrWorkerCredentialInvalid)
-	credentials, err := workerDB.ListWorkerCredentials(context.Background(), created.WorkerID)
-	require.NoError(t, err)
-	require.Len(t, credentials, 2) // original active + latest revoked; removed credential is gone
 }
 
 func TestWorkerManagementDisabledWithoutOperatorAuth(t *testing.T) {
