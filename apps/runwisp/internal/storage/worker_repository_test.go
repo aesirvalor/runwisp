@@ -72,8 +72,9 @@ func TestWorkerCredentialRevocationRetainsTwoNewest(t *testing.T) {
 	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, db.CreateWorker(ctx, "worker-rotate", "credential-one", "worker", sha256.Sum256([]byte("one")), now))
 	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-two", sha256.Sum256([]byte("two")), now.Add(time.Minute)))
-	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-three", sha256.Sum256([]byte("three")), now.Add(2*time.Minute)))
-	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-one", now.Add(3*time.Minute)))
+	// Revoke the first credential before creating the third; only two may be active.
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-one", now.Add(2*time.Minute)))
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-three", sha256.Sum256([]byte("three")), now.Add(3*time.Minute)))
 	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-two", now.Add(4*time.Minute)))
 	items, err := db.ListWorkerCredentials(ctx, "worker-rotate")
 	require.NoError(t, err)
