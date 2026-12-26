@@ -253,23 +253,6 @@ func (srv *Server) humaRevokeWorkerCredential(ctx context.Context, input *Worker
 	return nil, nil
 }
 
-func (srv *Server) humaRemoveWorkerCredential(ctx context.Context, input *WorkerCredentialIDInput) (*struct{}, error) {
-	if err := srv.workerManagementAllowed(ctx); err != nil {
-		return nil, err
-	}
-	if err := srv.workerDB.DeleteWorkerCredential(ctx, input.WorkerID, input.CredentialID); err != nil {
-		if errors.Is(err, storage.ErrNotFound) {
-			return nil, huma.Error404NotFound("Active worker credential not found")
-		}
-		return nil, huma.Error500InternalServerError("Failed to remove worker credential", err)
-	}
-	// Removing the credential invalidates and closes its current session.
-	if active := srv.workerSession(input.WorkerID); active != nil &&
-		active.credentialID == input.CredentialID && active.conn != nil {
-		_ = active.conn.Close(websocket.StatusPolicyViolation, "worker credential removed")
-	}
-	return nil, nil
-}
 
 func (srv *Server) registerWorkerManagementRoutes(api huma.API) {
 	huma.Register(api, huma.Operation{
@@ -299,11 +282,6 @@ func (srv *Server) registerWorkerManagementRoutes(api huma.API) {
 		Summary: "Revoke a worker credential", Tags: []string{"Workers"},
 		DefaultStatus: http.StatusNoContent,
 	}, srv.humaRevokeWorkerCredential)
-	huma.Register(api, huma.Operation{
-		OperationID: "removeWorkerCredential", Method: http.MethodDelete, Path: "/api/workers/{workerId}/credentials/{credentialId}/remove",
-		Summary: "Permanently remove an active worker credential", Tags: []string{"Workers"},
-		DefaultStatus: http.StatusNoContent,
-	}, srv.humaRemoveWorkerCredential)
 	srv.registerWorkerExecutionDefinitionRoutes(api)
 	srv.registerWorkerExecutionRunRoutes(api)
 }
