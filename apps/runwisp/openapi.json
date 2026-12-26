@@ -2946,7 +2946,8 @@
         },
         "required": [
           "id",
-          "createdAt"
+          "createdAt",
+          "online"
         ],
         "type": "object"
       },
