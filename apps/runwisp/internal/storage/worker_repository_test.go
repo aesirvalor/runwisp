@@ -36,6 +36,34 @@ func TestWorkerCredentialLifecycle(t *testing.T) {
 	require.ErrorIs(t, db.RevokeWorkerCredential(ctx, credential.WorkerID, credential.ID, now.Add(2*time.Minute)), ErrNotFound)
 }
 
+func TestWorkerCredentialLimitCountsOnlyActiveCredentials(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.CreateWorker(ctx, "worker-limit", "credential-one", "worker", sha256.Sum256([]byte("one")), now))
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-limit", "credential-two", sha256.Sum256([]byte("two")), now.Add(time.Minute)))
+
+	// A third active credential is rejected.
+	require.ErrorIs(t, db.CreateWorkerCredential(ctx, "worker-limit", "credential-three", sha256.Sum256([]byte("three")), now.Add(2*time.Minute)), ErrWorkerCredentialLimit)
+
+	// Revoking one credential frees a slot, even while its history is retained.
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-limit", "credential-one", now.Add(3*time.Minute)))
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-limit", "credential-three", sha256.Sum256([]byte("three")), now.Add(4*time.Minute)))
+
+	items, err := db.ListWorkerCredentials(ctx, "worker-limit")
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+	active := 0
+	for _, item := range items {
+		if item.RevokedAt == nil {
+			active++
+		}
+	}
+	require.Equal(t, 2, active)
+}
+
 func TestWorkerCredentialRevocationRetainsTwoNewest(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)
