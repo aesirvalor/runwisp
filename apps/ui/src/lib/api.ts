@@ -379,11 +379,6 @@ export const workersApi = {
             params: { path: { workerId, credentialId } },
         });
     },
-    removeCredential: async (workerId: string, credentialId: string): Promise<void> => {
-        await apiClient.DELETE("/api/workers/{workerId}/credentials/{credentialId}/remove", {
-            params: { path: { workerId, credentialId } },
-        });
-    },
 };
 
 export const systemApi = {
