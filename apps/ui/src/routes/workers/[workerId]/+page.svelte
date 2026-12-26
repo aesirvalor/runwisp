@@ -488,7 +488,7 @@
 
     async function revokeCredential(credentialId: string) {
         if (!workerId || revokingCredentialId) return;
-        if (!window.confirm("Revoke this credential? Workers using it will be disconnected.")) {
+        if (!window.confirm("Permanently revoke this credential? Its token will no longer authenticate a worker, and any worker session using it will be disconnected.")) {
             return;
         }
         revokingCredentialId = credentialId;
@@ -1389,7 +1389,6 @@
                             passwordDialogOpen = false;
                             passwordValue = "";
                             pendingCommandAction = null;
-                            pendingCredentialId = null;
                             pendingEditExecution = null;
                         }}
                         disabled={passwordBusy}
