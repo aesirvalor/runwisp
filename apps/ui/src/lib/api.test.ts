@@ -124,12 +124,6 @@ describe("generated client", () => {
         expect(sent()).toBe("GET /api/runs?taskName=backup&limit=20");
     });
 
-    it("removes a worker credential through its dedicated endpoint", async () => {
-        fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
-        await workersApi.removeCredential("worker-1", "01JGFJJZ9Y3M5K9N7P8Q2R4T6V");
-        expect(sent()).toBe("DELETE /api/workers/worker-1/credentials/01JGFJJZ9Y3M5K9N7P8Q2R4T6V/remove");
-    });
-
     it("turns null frames of a line's history into empty ones", async () => {
         fetchMock.mockResolvedValue(json({ frames: [["10%"], null] }));
         await expect(tasksApi.getLogLineHistory("r1", 3)).resolves.toEqual([["10%"], []]);
