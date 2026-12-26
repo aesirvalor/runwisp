@@ -156,8 +156,8 @@ func (db *SQLiteDatabase) AuthenticateWorkerCredential(ctx context.Context, toke
 	return rec, nil
 }
 
-// RevokeWorkerCredential revokes a credential and retains only that newest
-// revoked record for this worker. Older revoked credentials are permanently
+// RevokeWorkerCredential revokes a credential and retains the two newest
+// revoked records for this worker. Older revoked credentials are permanently
 // deleted in the same transaction.
 func (db *SQLiteDatabase) RevokeWorkerCredential(ctx context.Context, workerID, credentialID string, now time.Time) error {
 	tx, err := db.db.BeginTx(ctx, nil)
@@ -176,28 +176,16 @@ func (db *SQLiteDatabase) RevokeWorkerCredential(ctx context.Context, workerID, 
 	if n == 0 {
 		return ErrNotFound
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM worker_credentials WHERE worker_id=? AND revoked_at IS NOT NULL AND credential_id<>?`, workerID, credentialID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM worker_credentials
+		WHERE worker_id=? AND revoked_at IS NOT NULL
+		AND credential_id NOT IN (
+			SELECT credential_id FROM worker_credentials
+			WHERE worker_id=? AND revoked_at IS NOT NULL
+			ORDER BY revoked_at DESC, credential_id DESC LIMIT 2
+		)`, workerID, workerID); err != nil {
 		return err
 	}
 	return tx.Commit()
-}
-
-// DeleteWorkerCredential permanently removes an active credential and its
-// stored audit metadata. Revoked credentials must use the retained revoke
-// history flow instead.
-func (db *SQLiteDatabase) DeleteWorkerCredential(ctx context.Context, workerID, credentialID string) error {
-	result, err := db.db.ExecContext(ctx, `DELETE FROM worker_credentials WHERE worker_id=? AND credential_id=? AND revoked_at IS NULL`, workerID, credentialID)
-	if err != nil {
-		return err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // RegisterWorkerSession atomically installs a session only when the registered
