@@ -54,8 +54,8 @@ func TestValidateAllowsOrdinaryScripts(t *testing.T) {
 
 func TestValidateRejectsInvalidSyntax(t *testing.T) {
 	err := Validate("if then")
-	if err == nil || !strings.Contains(err.Error(), "invalid shell syntax") {
-		t.Fatalf("expected a shell syntax error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "line 1: err : if then") {
+		t.Fatalf("expected a line-aware syntax error, got %v", err)
 	}
 }
 
