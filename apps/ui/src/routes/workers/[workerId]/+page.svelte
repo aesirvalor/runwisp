@@ -502,6 +502,7 @@
     async function performRemoveCredential(credentialId: string) {
         if (!workerId || removingCredentialId) return;
         if (!window.confirm("Permanently remove this credential and its credential history? This cannot be undone.")) {
+            pendingCredentialId = null;
             return;
         }
         removingCredentialId = credentialId;
@@ -1430,6 +1431,7 @@
                             passwordDialogOpen = false;
                             passwordValue = "";
                             pendingCommandAction = null;
+                            pendingCredentialId = null;
                             pendingEditExecution = null;
                         }}
                         disabled={passwordBusy}
