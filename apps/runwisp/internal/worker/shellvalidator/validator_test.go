@@ -76,3 +76,37 @@ func TestValidateRejectsNestedShellExecution(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateErrorIncludesOffendingSourceLine(t *testing.T) {
+	script := "echo starting\npg_dump -U postgres mydb\nsudo rm -f /tmp/old-backup\necho finished"
+
+	err := Validate(script)
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+
+	for _, expected := range []string{
+		"line 3",
+		"prohibited command \"sudo\"",
+		"source: sudo rm -f /tmp/old-backup",
+	} {
+		if !strings.Contains(err.Error(), expected) {
+			t.Errorf("validation error %q does not contain %q", err, expected)
+		}
+	}
+}
+
+func TestValidateSyntaxErrorIncludesOffendingSourceLine(t *testing.T) {
+	script := "echo starting\nif then\necho finished"
+
+	err := Validate(script)
+	if err == nil {
+		t.Fatal("expected syntax validation error")
+	}
+	if !strings.Contains(err.Error(), "line 2") {
+		t.Errorf("expected syntax error to include line 2, got %q", err)
+	}
+	if !strings.Contains(err.Error(), "source: if then") {
+		t.Errorf("expected syntax error to include source line, got %q", err)
+	}
+}
