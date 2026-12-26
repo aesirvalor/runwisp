@@ -122,7 +122,8 @@
         if (commandUnlocked) {
             if (action === "create") openCreateExecutionForm();
             if (action === "edit" && execution) openEditExecutionForm(execution);
-            if (action === "removeCredential" && pendingCredentialId) void performRemoveCredential(pendingCredentialId);
+            if (action === "removeCredential" && pendingCredentialId)
+                void performRemoveCredential(pendingCredentialId);
             pendingEditExecution = null;
             if (action === "reveal") commandUnlocked = true;
             return;
@@ -167,6 +168,7 @@
             passwordDialogOpen = false;
             passwordValue = "";
             pendingCommandAction = null;
+            pendingCredentialId = null;
             pendingEditExecution = null;
             newCredential = null;
             credentialError = null;
@@ -499,7 +501,7 @@
 
     async function performRemoveCredential(credentialId: string) {
         if (!workerId || removingCredentialId) return;
-        if (!window.confirm("Permanently remove this credential and its history? This cannot be undone.")) {
+        if (!window.confirm("Permanently remove this credential and its credential history? This cannot be undone.")) {
             return;
         }
         removingCredentialId = credentialId;
