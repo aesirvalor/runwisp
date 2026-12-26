@@ -86,6 +86,13 @@ func TestWorkerManagementCredentialLifecycle(t *testing.T) {
 		return err
 	}())
 
+	// The original and rotated credentials are both active, so a third is rejected.
+	req = httptest.NewRequest(http.MethodPost, "/api/workers/"+created.WorkerID+"/credentials", nil)
+	w = httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+
 	req = httptest.NewRequest(http.MethodDelete, "/api/workers/"+created.WorkerID+"/credentials/"+rotated.CredentialID, nil)
 	w = httptest.NewRecorder()
 	addAuth(req, s)
@@ -94,6 +101,12 @@ func TestWorkerManagementCredentialLifecycle(t *testing.T) {
 	_, err = workerDB.AuthenticateWorkerCredential(context.Background(), rotated.Token)
 	require.ErrorIs(t, err, storage.ErrWorkerCredentialInvalid)
 
+	// Revoking one credential frees a slot for another credential.
+	req = httptest.NewRequest(http.MethodPost, "/api/workers/"+created.WorkerID+"/credentials", nil)
+	w = httptest.NewRecorder()
+	addAuth(req, s)
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 }
 
 func TestWorkerManagementDisabledWithoutOperatorAuth(t *testing.T) {
