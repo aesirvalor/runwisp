@@ -91,9 +91,7 @@
     let passwordValue = $state("");
     let passwordError = $state<string | null>(null);
     let passwordBusy = $state(false);
-    let pendingCommandAction = $state<"reveal" | "create" | "edit" | "removeCredential" | null>(null);
-    let pendingCredentialId = $state<string | null>(null);
-    let removingCredentialId = $state<string | null>(null);
+    let pendingCommandAction = $state<"reveal" | "create" | "edit" | null>(null);
     let pendingEditExecution = $state<{
         id: string;
         name: string;
@@ -116,14 +114,12 @@
     }
 
     function requestCommandAccess(
-        action: "reveal" | "create" | "edit" | "removeCredential",
+        action: "reveal" | "create" | "edit",
         execution?: { id: string; name: string; cron: string; command: string; enabled: boolean },
     ) {
         if (commandUnlocked) {
             if (action === "create") openCreateExecutionForm();
             if (action === "edit" && execution) openEditExecutionForm(execution);
-            if (action === "removeCredential" && pendingCredentialId)
-                void performRemoveCredential(pendingCredentialId);
             pendingEditExecution = null;
             if (action === "reveal") commandUnlocked = true;
             return;
@@ -150,9 +146,6 @@
             if (action === "create") openCreateExecutionForm();
             if (action === "edit" && pendingEditExecution)
                 openEditExecutionForm(pendingEditExecution);
-            if (action === "removeCredential" && pendingCredentialId)
-                await performRemoveCredential(pendingCredentialId);
-            pendingCredentialId = null;
             pendingEditExecution = null;
         } catch (error) {
             passwordError =
@@ -168,7 +161,6 @@
             passwordDialogOpen = false;
             passwordValue = "";
             pendingCommandAction = null;
-            pendingCredentialId = null;
             pendingEditExecution = null;
             newCredential = null;
             credentialError = null;
@@ -491,32 +483,6 @@
             copiedToken = true;
         } catch {
             credentialError = "Could not access the clipboard. Copy the token manually.";
-        }
-    }
-
-    function requestRemoveCredential(credentialId: string) {
-        pendingCredentialId = credentialId;
-        requestCommandAccess("removeCredential");
-    }
-
-    async function performRemoveCredential(credentialId: string) {
-        if (!workerId || removingCredentialId) return;
-        if (!window.confirm("Permanently remove this credential and its credential history? This cannot be undone.")) {
-            pendingCredentialId = null;
-            return;
-        }
-        removingCredentialId = credentialId;
-        credentialError = null;
-        try {
-            await workersApi.removeCredential(workerId, credentialId);
-            if (newCredential?.credentialId === credentialId) newCredential = null;
-            await workerData.fetch();
-        } catch (error) {
-            credentialError =
-                error instanceof Error ? error.message : "Failed to remove credential.";
-        } finally {
-            removingCredentialId = null;
-            pendingCredentialId = null;
         }
     }
 
@@ -878,19 +844,11 @@
                                         <button
                                             type="button"
                                             onclick={() => void revokeCredential(credential.id)}
-                                            disabled={revokingCredentialId !== null || removingCredentialId !== null}
+                                            disabled={revokingCredentialId !== null}
                                             class="inline-flex items-center gap-2 rounded-[3px] border border-danger/40 px-3 py-2 text-sm text-danger transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50"
                                         >
                                             <Trash size={16} />
                                             {revokingCredentialId === credential.id ? "Revoking…" : "Revoke"}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onclick={() => requestRemoveCredential(credential.id)}
-                                            disabled={revokingCredentialId !== null || removingCredentialId !== null}
-                                            class="inline-flex items-center gap-2 rounded-[3px] border border-outline px-3 py-2 text-sm text-on-surface transition-colors hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50"
-                                        >
-                                            {removingCredentialId === credential.id ? "Removing…" : "Remove credential"}
                                         </button>
                                     </div>
                                 {/if}
