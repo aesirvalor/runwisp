@@ -643,6 +643,7 @@
             {@const worker = workerData.data.worker}
             {@const executions = workerData.data.executions}
             {@const credentials = workerData.data.credentials}
+            {@const activeCredentialCount = credentials.filter((credential) => !credential.revokedAt).length}
 
             <PageHeader title={worker.name}>
                 {#snippet subtitle()}
@@ -743,15 +744,21 @@
                             The two most recently revoked credentials are kept as history.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        onclick={() => void createCredential()}
-                        disabled={credentialBusy}
-                        class="inline-flex items-center gap-2 rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        <Plus size={16} />
-                        {credentialBusy ? "Creating…" : "Create credential"}
-                    </button>
+                    <div class="flex flex-col items-end gap-1">
+                        <button
+                            type="button"
+                            onclick={() => void createCredential()}
+                            disabled={credentialBusy || activeCredentialCount >= 2}
+                            title={activeCredentialCount >= 2 ? "This worker already has two active credentials." : undefined}
+                            class="inline-flex items-center gap-2 rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <Plus size={16} />
+                            {credentialBusy ? "Creating…" : activeCredentialCount >= 2 ? "Credential limit reached" : "Create credential"}
+                        </button>
+                        <span class="text-xs text-on-surface-muted">
+                            Active credentials: {activeCredentialCount} / 2
+                        </span>
+                    </div>
                 </div>
 
                 {#if credentialError}
@@ -1370,7 +1377,7 @@
             >
                 <h2 class="font-semibold text-on-surface">Confirm your password</h2>
                 <p class="text-sm text-on-surface-muted">
-                    Enter your RunWisp account password to reveal execution commands or remove a credential. Access
+                    Enter your RunWisp account password to reveal execution commands or revoke a credential. Access
                     remains unlocked for one minute.
                 </p>
                 <input
