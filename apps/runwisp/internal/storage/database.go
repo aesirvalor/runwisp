@@ -94,6 +94,7 @@ type WorkerRepository interface {
 	ListWorkerCredentials(ctx context.Context, workerID string) ([]WorkerCredentialInfo, error)
 	AuthenticateWorkerCredential(ctx context.Context, token string) (WorkerCredentialRecord, error)
 	RevokeWorkerCredential(ctx context.Context, workerID, credentialID string, now time.Time) error
+	DeleteWorkerCredential(ctx context.Context, workerID, credentialID string) error
 	RegisterWorkerSession(ctx context.Context, workerID, credentialID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error
 	UpdateWorkerHeartbeat(ctx context.Context, workerID, credentialID, sessionID, bootID string, activeCount, capacity int, active []WorkerExecutionRecord, now time.Time) error
 	DisconnectWorker(ctx context.Context, workerID, sessionID, reason string, now time.Time) error
