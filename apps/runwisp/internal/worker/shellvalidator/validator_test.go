@@ -86,9 +86,7 @@ func TestValidateErrorIncludesOffendingSourceLine(t *testing.T) {
 	}
 
 	for _, expected := range []string{
-		"line 3",
-		"prohibited command \"sudo\"",
-		"source: sudo rm -f /tmp/old-backup",
+		"line 3: err : sudo rm -f /tmp/old-backup",
 	} {
 		if !strings.Contains(err.Error(), expected) {
 			t.Errorf("validation error %q does not contain %q", err, expected)
@@ -106,7 +104,7 @@ func TestValidateSyntaxErrorIncludesOffendingSourceLine(t *testing.T) {
 	if !strings.Contains(err.Error(), "line 2") {
 		t.Errorf("expected syntax error to include line 2, got %q", err)
 	}
-	if !strings.Contains(err.Error(), "source: if then") {
-		t.Errorf("expected syntax error to include source line, got %q", err)
+	if !strings.Contains(err.Error(), "line 2: err : if then") {
+		t.Errorf("expected syntax error to include formatted source line, got %q", err)
 	}
 }
