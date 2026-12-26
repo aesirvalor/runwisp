@@ -60,6 +60,7 @@ type WorkerCredentialInfo struct {
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
+	Online     bool
 }
 
 var ErrWorkerNotFound = errors.New("worker not found")
@@ -95,8 +96,8 @@ func (db *SQLiteDatabase) CreateWorkerCredential(ctx context.Context, workerID, 
 	return err
 }
 
-// ListWorkerCredentials returns audit metadata for a worker's credentials.
-// Revoked credentials remain visible so operators can audit rotation history.
+// ListWorkerCredentials returns safe metadata for the worker's retained credentials.
+// Online is true only for the credential bound to the worker's current online session.
 func (db *SQLiteDatabase) ListWorkerCredentials(ctx context.Context, workerID string) ([]WorkerCredentialInfo, error) {
 	if workerID == "" {
 		return nil, fmt.Errorf("worker id is required")
@@ -108,7 +109,7 @@ func (db *SQLiteDatabase) ListWorkerCredentials(ctx context.Context, workerID st
 	if exists == 0 {
 		return nil, ErrWorkerNotFound
 	}
-	rows, err := db.db.QueryContext(ctx, `SELECT credential_id, created_at, last_used_at, revoked_at FROM worker_credentials WHERE worker_id=? ORDER BY created_at DESC, credential_id DESC`, workerID)
+	rows, err := db.db.QueryContext(ctx, `SELECT c.credential_id, c.created_at, c.last_used_at, c.revoked_at, (w.status='online' AND w.session_credential_id=c.credential_id AND c.revoked_at IS NULL) FROM worker_credentials c JOIN workers w ON w.worker_id=c.worker_id WHERE c.worker_id=? ORDER BY c.created_at DESC, c.credential_id DESC`, workerID)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +118,7 @@ func (db *SQLiteDatabase) ListWorkerCredentials(ctx context.Context, workerID st
 	for rows.Next() {
 		var item WorkerCredentialInfo
 		var lastUsed, revoked sql.NullTime
-		if err := rows.Scan(&item.ID, &item.CreatedAt, &lastUsed, &revoked); err != nil {
+		if err := rows.Scan(&item.ID, &item.CreatedAt, &lastUsed, &revoked, &item.Online); err != nil {
 			return nil, err
 		}
 		if lastUsed.Valid {
@@ -155,9 +156,37 @@ func (db *SQLiteDatabase) AuthenticateWorkerCredential(ctx context.Context, toke
 	return rec, nil
 }
 
-// RevokeWorkerCredential revokes a credential without deleting its audit row.
+// RevokeWorkerCredential revokes a credential and retains only that newest
+// revoked record for this worker. Older revoked credentials are permanently
+// deleted in the same transaction.
 func (db *SQLiteDatabase) RevokeWorkerCredential(ctx context.Context, workerID, credentialID string, now time.Time) error {
-	result, err := db.db.ExecContext(ctx, `UPDATE worker_credentials SET revoked_at = ? WHERE worker_id = ? AND credential_id = ? AND revoked_at IS NULL`, now.UTC(), workerID, credentialID)
+	tx, err := db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE worker_credentials SET revoked_at = ? WHERE worker_id = ? AND credential_id = ? AND revoked_at IS NULL`, now.UTC(), workerID, credentialID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM worker_credentials WHERE worker_id=? AND revoked_at IS NOT NULL AND credential_id<>?`, workerID, credentialID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteWorkerCredential permanently removes an active credential and its
+// stored audit metadata. Revoked credentials must use the retained revoke
+// history flow instead.
+func (db *SQLiteDatabase) DeleteWorkerCredential(ctx context.Context, workerID, credentialID string) error {
+	result, err := db.db.ExecContext(ctx, `DELETE FROM worker_credentials WHERE worker_id=? AND credential_id=? AND revoked_at IS NULL`, workerID, credentialID)
 	if err != nil {
 		return err
 	}
