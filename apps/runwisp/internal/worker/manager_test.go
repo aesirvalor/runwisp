@@ -22,20 +22,28 @@ func newManagerTestConnection(t *testing.T) (*Connection, <-chan workerprotocol.
 	received := make(chan workerprotocol.WorkerEnvelope, 16)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
-		if err != nil { return }
+		if err != nil {
+			return
+		}
 		defer conn.Close(websocket.StatusNormalClosure, "")
 		for {
 			_, frame, err := conn.Read(r.Context())
-			if err != nil { return }
+			if err != nil {
+				return
+			}
 			var envelope workerprotocol.WorkerEnvelope
-			if json.Unmarshal(frame, &envelope) != nil { return }
+			if json.Unmarshal(frame, &envelope) != nil {
+				return
+			}
 			received <- envelope
 		}
 	}))
 	t.Cleanup(server.Close)
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
 	client, _, err := websocket.Dial(context.Background(), wsURL, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = client.Close(websocket.StatusNormalClosure, "test complete") })
 	return &Connection{Conn: client, BootID: "manager-test-boot"}, received
 }
@@ -76,10 +84,14 @@ func nextManagerMessageType(t *testing.T, messages <-chan workerprotocol.WorkerE
 
 func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -100,7 +112,9 @@ func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 		seen[message.Type] = true
 		if message.Type == "execution:output" {
 			var output workerprotocol.WorkerExecutionOutput
-			if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+			if err := json.Unmarshal(message.Data, &output); err != nil {
+				t.Fatal(err)
+			}
 			if output.RunID != dispatch.RunID || output.Data != "worker-output" || output.Stream != workerprotocol.StreamStdout {
 				t.Fatalf("unexpected output: %+v", output)
 			}
@@ -110,12 +124,16 @@ func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 		t.Fatalf("missing lifecycle/heartbeat/output messages: %+v", seen)
 	}
 	record, err := store.GetRun(context.Background(), dispatch.RunID)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if record.Status != RunStatusSucceeded || record.LastOutputSequence != 0 {
 		t.Fatalf("unexpected completed run: %+v", record)
 	}
 	chunks, err := store.ListPendingOutput(context.Background(), dispatch.RunID, 10)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(chunks) != 1 || string(chunks[0].Data) != "worker-output" {
 		t.Fatalf("unexpected durable output: %+v", chunks)
 	}
@@ -123,10 +141,14 @@ func TestManagerExecutesBashAndPersistsOutput(t *testing.T) {
 
 func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -136,7 +158,9 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 		RunID: "manager-run-active", TaskID: "task-1", TaskName: "Long run", Script: "sleep 30",
 	}
 	payload, _ := json.Marshal(first)
-	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 	if message := nextManagerMessage(t, messages); message.Type != "execution:accepted" {
 		t.Fatalf("first response = %q, want accepted", message.Type)
 	}
@@ -158,31 +182,50 @@ func TestManagerRejectsNewDispatchWhenCapacityIsFull(t *testing.T) {
 		RunID: "manager-run-rejected", TaskID: "task-2", TaskName: "Queued run", Script: "true",
 	}
 	payload, _ = json.Marshal(second)
-	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 	rejected := nextManagerLifecycleMessage(t, messages)
-	if rejected.Type != "execution:rejected" { t.Fatalf("response = %q, want rejected", rejected.Type) }
+	if rejected.Type != "execution:rejected" {
+		t.Fatalf("response = %q, want rejected", rejected.Type)
+	}
 	var response workerprotocol.WorkerExecutionRejected
-	if err := json.Unmarshal(rejected.Data, &response); err != nil { t.Fatal(err) }
-	if response.Code != "worker_busy" { t.Fatalf("rejection code = %q, want worker_busy", response.Code) }
+	if err := json.Unmarshal(rejected.Data, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != "worker_busy" {
+		t.Fatalf("rejection code = %q, want worker_busy", response.Code)
+	}
 	if _, err := store.GetRun(context.Background(), second.RunID); err != ErrRunNotFound {
 		t.Fatalf("busy dispatch was persisted: %v", err)
 	}
 
-	if !manager.Cancel(first.RunID) { t.Fatal("active execution was not cancellable") }
+	if !manager.Cancel(first.RunID) {
+		t.Fatal("active execution was not cancellable")
+	}
 	completed := nextManagerMessage(t, messages)
-	if completed.Type != "execution:completed" { t.Fatalf("cancel result = %q, want completed", completed.Type) }
+	if completed.Type != "execution:completed" {
+		t.Fatalf("cancel result = %q, want completed", completed.Type)
+	}
 	record, err := store.GetRun(context.Background(), first.RunID)
-	if err != nil { t.Fatal(err) }
-	if record.Status != RunStatusCancelled { t.Fatalf("status = %q, want cancelled", record.Status) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Status != RunStatusCancelled {
+		t.Fatalf("status = %q, want cancelled", record.Status)
+	}
 }
-
 
 func TestManagerRejectsInvalidDispatchOrigin(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -194,7 +237,9 @@ func TestManagerRejectsInvalidDispatchOrigin(t *testing.T) {
 		Origin: workerprotocol.DispatchOrigin("unexpected"),
 	}
 	payload, err := json.Marshal(dispatch)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
 		t.Fatalf("dispatch with invalid origin: %v", err)
 	}
@@ -203,7 +248,9 @@ func TestManagerRejectsInvalidDispatchOrigin(t *testing.T) {
 		t.Fatalf("response = %q, want execution:rejected", message.Type)
 	}
 	var rejected workerprotocol.WorkerExecutionRejected
-	if err := json.Unmarshal(message.Data, &rejected); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(message.Data, &rejected); err != nil {
+		t.Fatal(err)
+	}
 	if rejected.Code != "invalid_dispatch_origin" {
 		t.Fatalf("rejection code = %q, want invalid_dispatch_origin", rejected.Code)
 	}
@@ -214,10 +261,14 @@ func TestManagerRejectsInvalidDispatchOrigin(t *testing.T) {
 
 func TestManagerAllowsManualDispatchBeyondScheduledCapacity(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -249,10 +300,14 @@ func TestManagerAllowsManualDispatchBeyondScheduledCapacity(t *testing.T) {
 
 func TestManagerShutdownMarksActiveExecutionInterrupted(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
 	manager.AttachSession(conn)
@@ -261,7 +316,9 @@ func TestManagerShutdownMarksActiveExecutionInterrupted(t *testing.T) {
 		RunID: "manager-run-shutdown", TaskID: "task-1", TaskName: "Shutdown test", Script: "sleep 30",
 	}
 	payload, _ := json.Marshal(dispatch)
-	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 	if message := nextManagerMessage(t, messages); message.Type != "execution:accepted" {
 		t.Fatalf("first message = %q, want accepted", message.Type)
 	}
@@ -271,7 +328,9 @@ func TestManagerShutdownMarksActiveExecutionInterrupted(t *testing.T) {
 
 	manager.Close()
 	record, err := store.GetRun(context.Background(), dispatch.RunID)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if record.Status != RunStatusInterrupted {
 		t.Fatalf("shutdown status = %q, want interrupted", record.Status)
 	}
@@ -279,10 +338,14 @@ func TestManagerShutdownMarksActiveExecutionInterrupted(t *testing.T) {
 
 func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 
 	firstConn, firstMessages := newManagerTestConnection(t)
@@ -293,7 +356,9 @@ func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 		Script: "sleep 0.1; printf 'offline-output'",
 	}
 	payload, _ := json.Marshal(dispatch)
-	if err := firstConn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err := firstConn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 	if message := nextManagerMessage(t, firstMessages); message.Type != "execution:accepted" {
 		t.Fatalf("first message = %q, want accepted", message.Type)
 	}
@@ -305,9 +370,15 @@ func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		record, err := store.GetRun(context.Background(), dispatch.RunID)
-		if err != nil { t.Fatal(err) }
-		if isTerminalRunStatus(record.Status) { break }
-		if time.Now().After(deadline) { t.Fatal("execution did not finish while controller was disconnected") }
+		if err != nil {
+			t.Fatal(err)
+		}
+		if isTerminalRunStatus(record.Status) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("execution did not finish while controller was disconnected")
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
@@ -326,14 +397,18 @@ func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 		switch message.Type {
 		case "execution:output":
 			var output workerprotocol.WorkerExecutionOutput
-			if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+			if err := json.Unmarshal(message.Data, &output); err != nil {
+				t.Fatal(err)
+			}
 			if output.Data != "offline-output" || output.Sequence != 0 {
 				t.Fatalf("unexpected replayed output: %+v", output)
 			}
 			seenOutput = true
 		case "execution:completed":
 			var completed workerprotocol.WorkerExecutionCompleted
-			if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+			if err := json.Unmarshal(message.Data, &completed); err != nil {
+				t.Fatal(err)
+			}
 			if completed.RunID != dispatch.RunID || completed.Status != workerprotocol.StatusSucceeded {
 				t.Fatalf("unexpected replayed completion: %+v", completed)
 			}
@@ -344,10 +419,14 @@ func TestManagerReplaysOutputAndCompletionAfterSessionReconnect(t *testing.T) {
 
 func TestManagerEnforcesTaskTimeout(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -358,14 +437,18 @@ func TestManagerEnforcesTaskTimeout(t *testing.T) {
 		Script: "sleep 30", TimeoutMs: 100,
 	}
 	payload, _ := json.Marshal(dispatch)
-	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 
 	seenCompletion := false
 	for !seenCompletion {
 		message := nextManagerMessage(t, messages)
 		if message.Type == "execution:completed" {
 			var completed workerprotocol.WorkerExecutionCompleted
-			if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+			if err := json.Unmarshal(message.Data, &completed); err != nil {
+				t.Fatal(err)
+			}
 			if completed.Status != workerprotocol.StatusTimedOut {
 				t.Fatalf("completion status = %q, want timed_out", completed.Status)
 			}
@@ -376,66 +459,102 @@ func TestManagerEnforcesTaskTimeout(t *testing.T) {
 		}
 	}
 	record, err := store.GetRun(context.Background(), dispatch.RunID)
-	if err != nil { t.Fatal(err) }
-	if record.Status != RunStatusTimedOut { t.Fatalf("stored status = %q, want timed_out", record.Status) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Status != RunStatusTimedOut {
+		t.Fatalf("stored status = %q, want timed_out", record.Status)
+	}
 }
-
 
 func TestManagerReplaysDurableCompletionAfterWorkerRestart(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir() + "/worker.db"
 	store, err := OpenRunStore(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, _, err = store.AcceptRun(ctx, "restart-completion", "task-1", "restart test", "boot-old", time.Now())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.MarkRunCompleted(ctx, "restart-completion", RunStatusInterrupted, time.Now(), nil, "worker restarted", -1); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Reopen as a new Worker process. The terminal record remains pending.
 	store, err = OpenRunStore(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(ctx, store, "boot-new", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
-	if err := manager.ReplayCompleted(ctx, conn); err != nil { t.Fatal(err) }
+	if err := manager.ReplayCompleted(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
 	message := nextManagerMessage(t, messages)
-	if message.Type != "execution:accepted" { t.Fatalf("first replay message = %q, want execution:accepted", message.Type) }
+	if message.Type != "execution:accepted" {
+		t.Fatalf("first replay message = %q, want execution:accepted", message.Type)
+	}
 	var accepted workerprotocol.WorkerExecutionAccepted
-	if err := json.Unmarshal(message.Data, &accepted); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(message.Data, &accepted); err != nil {
+		t.Fatal(err)
+	}
 	if accepted.RunID != "restart-completion" || accepted.TaskID != "task-1" {
 		t.Fatalf("unexpected replayed acceptance: %+v", accepted)
 	}
 	message = nextManagerMessage(t, messages)
-	if message.Type != "execution:completed" { t.Fatalf("second replay message = %q, want execution:completed", message.Type) }
+	if message.Type != "execution:completed" {
+		t.Fatalf("second replay message = %q, want execution:completed", message.Type)
+	}
 	var completed workerprotocol.WorkerExecutionCompleted
-	if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(message.Data, &completed); err != nil {
+		t.Fatal(err)
+	}
 	if completed.RunID != "restart-completion" || completed.Status != workerprotocol.StatusInterrupted {
 		t.Fatalf("unexpected replayed completion: %+v", completed)
 	}
 
 	ackData, err := json.Marshal(workerprotocol.WorkerExecutionCompletedAck{RunID: completed.RunID, TaskID: completed.TaskID})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	ackFrame, err := json.Marshal(workerprotocol.WorkerEnvelope{Type: "execution:completed:ack", Data: ackData})
-	if err != nil { t.Fatal(err) }
-	if err := conn.handleControllerMessage(ctx, ackFrame); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.handleControllerMessage(ctx, ackFrame); err != nil {
+		t.Fatal(err)
+	}
 	pending, err := store.ListPendingCompletions(ctx)
-	if err != nil { t.Fatal(err) }
-	if len(pending) != 0 { t.Fatalf("pending completions after ACK = %d, want 0", len(pending)) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("pending completions after ACK = %d, want 0", len(pending))
+	}
 }
-
 
 func TestManagerFlushesSmallOutputOnInterval(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -446,7 +565,9 @@ func TestManagerFlushesSmallOutputOnInterval(t *testing.T) {
 		Script: "printf 'buffered-output'; sleep 3",
 	}
 	payload, _ := json.Marshal(dispatch)
-	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"execution:accepted", "execution:started"} {
 		if message := nextManagerMessage(t, messages); message.Type != want {
 			t.Fatalf("message = %q, want %q", message.Type, want)
@@ -460,24 +581,34 @@ func TestManagerFlushesSmallOutputOnInterval(t *testing.T) {
 		t.Fatalf("message = %q, want execution:output", message.Type)
 	}
 	var output workerprotocol.WorkerExecutionOutput
-	if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(message.Data, &output); err != nil {
+		t.Fatal(err)
+	}
 	if output.Data != "buffered-output" || output.Sequence != 0 {
 		t.Fatalf("unexpected batched output: %+v", output)
 	}
 
-	if !manager.Cancel(dispatch.RunID) { t.Fatal("execution was not cancellable") }
+	if !manager.Cancel(dispatch.RunID) {
+		t.Fatal("execution was not cancellable")
+	}
 	for {
 		message = nextManagerMessage(t, messages)
-		if message.Type == "execution:completed" { break }
+		if message.Type == "execution:completed" {
+			break
+		}
 	}
 }
 
 func TestManagerFlushesOutputWhenBufferReachesThreshold(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -488,7 +619,9 @@ func TestManagerFlushesOutputWhenBufferReachesThreshold(t *testing.T) {
 		Script: "printf '%16384s' '' | tr ' ' x; sleep 3",
 	}
 	payload, _ := json.Marshal(dispatch)
-	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"execution:accepted", "execution:started"} {
 		if message := nextManagerMessage(t, messages); message.Type != want {
 			t.Fatalf("message = %q, want %q", message.Type, want)
@@ -500,25 +633,34 @@ func TestManagerFlushesOutputWhenBufferReachesThreshold(t *testing.T) {
 		t.Fatalf("message = %q, want execution:output", message.Type)
 	}
 	var output workerprotocol.WorkerExecutionOutput
-	if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(message.Data, &output); err != nil {
+		t.Fatal(err)
+	}
 	if len(output.Data) < outputFlushThreshold {
 		t.Fatalf("threshold flush contained %d bytes, want at least %d", len(output.Data), outputFlushThreshold)
 	}
 
-	if !manager.Cancel(dispatch.RunID) { t.Fatal("execution was not cancellable") }
+	if !manager.Cancel(dispatch.RunID) {
+		t.Fatal("execution was not cancellable")
+	}
 	for {
 		message = nextManagerMessage(t, messages)
-		if message.Type == "execution:completed" { break }
+		if message.Type == "execution:completed" {
+			break
+		}
 	}
 }
 
-
 func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 2)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -530,7 +672,9 @@ func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
 	}
 	for _, dispatch := range dispatches {
 		payload, err := json.Marshal(dispatch)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
 			t.Fatalf("dispatch %q: %v", dispatch.RunID, err)
 		}
@@ -550,7 +694,9 @@ func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
 		TaskName: "Over capacity", Script: "true",
 	}
 	payload, err := json.Marshal(third)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
 		t.Fatalf("dispatch over capacity: %v", err)
 	}
@@ -559,7 +705,9 @@ func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
 		t.Fatalf("third dispatch response = %q, want rejected", rejected.Type)
 	}
 	var response workerprotocol.WorkerExecutionRejected
-	if err := json.Unmarshal(rejected.Data, &response); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(rejected.Data, &response); err != nil {
+		t.Fatal(err)
+	}
 	if response.Code != "worker_busy" {
 		t.Fatalf("rejection code = %q, want worker_busy", response.Code)
 	}
@@ -582,7 +730,9 @@ func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
 			t.Fatalf("cancellation response = %q, want completed", message.Type)
 		}
 		var result workerprotocol.WorkerExecutionCompleted
-		if err := json.Unmarshal(message.Data, &result); err != nil { t.Fatal(err) }
+		if err := json.Unmarshal(message.Data, &result); err != nil {
+			t.Fatal(err)
+		}
 		if result.Status != workerprotocol.StatusCancelled {
 			t.Fatalf("execution %q status = %q, want cancelled", result.RunID, result.Status)
 		}
@@ -590,24 +740,31 @@ func TestManagerAllowsConfiguredConcurrentExecutions(t *testing.T) {
 	}
 	for _, dispatch := range dispatches {
 		record, err := store.GetRun(context.Background(), dispatch.RunID)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if record.Status != RunStatusCancelled {
 			t.Fatalf("execution %q stored status = %q, want cancelled", dispatch.RunID, record.Status)
 		}
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for manager.ActiveCount() != 0 {
-		if time.Now().After(deadline) { t.Fatal("active executions were not cleaned up") }
+		if time.Now().After(deadline) {
+			t.Fatal("active executions were not cleaned up")
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-
 func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 
 	conn, messages := newManagerTestConnection(t)
@@ -619,8 +776,12 @@ func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 		TaskName: "Storage failure", Script: "sleep 0.2; printf 'live-output'; sleep 0.2",
 	}
 	payload, err := json.Marshal(dispatch)
-	if err != nil { t.Fatal(err) }
-	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{"execution:accepted", "execution:started"} {
 		if message := nextManagerLifecycleMessage(t, messages); message.Type != want {
 			t.Fatalf("message = %q, want %q", message.Type, want)
@@ -628,7 +789,9 @@ func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 	}
 
 	// Simulate a persistent SQLite failure while the child is already running.
-	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	seenOutput, seenCompletion := false, false
 	for !seenOutput || !seenCompletion {
@@ -636,7 +799,9 @@ func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 		switch message.Type {
 		case "execution:output":
 			var output workerprotocol.WorkerExecutionOutput
-			if err := json.Unmarshal(message.Data, &output); err != nil { t.Fatal(err) }
+			if err := json.Unmarshal(message.Data, &output); err != nil {
+				t.Fatal(err)
+			}
 			if output.RunID != dispatch.RunID || output.Data != "live-output" || output.Sequence != 0 {
 				t.Fatalf("unexpected live output after storage failure: %+v", output)
 			}
@@ -646,7 +811,9 @@ func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 			seenOutput = true
 		case "execution:completed":
 			var completed workerprotocol.WorkerExecutionCompleted
-			if err := json.Unmarshal(message.Data, &completed); err != nil { t.Fatal(err) }
+			if err := json.Unmarshal(message.Data, &completed); err != nil {
+				t.Fatal(err)
+			}
 			if completed.Status != workerprotocol.StatusSucceeded || completed.LastOutputSequence != 0 {
 				t.Fatalf("execution did not complete successfully after storage failure: %+v", completed)
 			}
@@ -656,22 +823,26 @@ func TestManagerContinuesExecutionAndLiveOutputWhenSQLiteFails(t *testing.T) {
 	if err := manager.AcknowledgeOutput(context.Background(), dispatch.RunID, 0); err != nil {
 		t.Fatalf("acknowledge volatile output after execution completion: %v", err)
 	}
-	if manager.ActiveCount() != 1 {
-		// Completion is sent immediately before the manager goroutine removes
-		// the active entry; wait briefly for its deferred cleanup.
-		deadline := time.Now().Add(time.Second)
-		for manager.ActiveCount() != 0 && time.Now().Before(deadline) { time.Sleep(time.Millisecond) }
+	deadline := time.Now().Add(time.Second)
+	for manager.ActiveCount() != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
 	}
-	if manager.ActiveCount() != 0 { t.Fatal("execution remained active after completion") }
-}
 
+	if active := manager.ActiveCount(); active != 0 {
+		t.Fatalf("execution remained active after completion (active=%d)", active)
+	}
+}
 
 func TestManagerReportsValidationFailureAsGenericCompletedRun(t *testing.T) {
 	store, err := OpenRunStore(t.TempDir() + "/worker.db")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	manager, err := NewManager(context.Background(), store, "manager-test-boot", 1)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	conn, messages := newManagerTestConnection(t)
 	conn.Manager, conn.RunStore = manager, store
@@ -683,7 +854,9 @@ func TestManagerReportsValidationFailureAsGenericCompletedRun(t *testing.T) {
 		TaskName: "Validation failure", Script: "sudo touch " + marker,
 	}
 	payload, err := json.Marshal(dispatch)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := conn.handleExecutionDispatch(context.Background(), payload); err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
@@ -697,7 +870,9 @@ func TestManagerReportsValidationFailureAsGenericCompletedRun(t *testing.T) {
 		t.Fatalf("second message = %q, want execution:completed", completedMessage.Type)
 	}
 	var completed workerprotocol.WorkerExecutionCompleted
-	if err := json.Unmarshal(completedMessage.Data, &completed); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(completedMessage.Data, &completed); err != nil {
+		t.Fatal(err)
+	}
 	if completed.Status != workerprotocol.StatusFailed || completed.Error != "reported!" {
 		t.Fatalf("unexpected validation completion: %+v", completed)
 	}
@@ -708,12 +883,16 @@ func TestManagerReportsValidationFailureAsGenericCompletedRun(t *testing.T) {
 		t.Fatalf("rejected script created marker file; stat error = %v", err)
 	}
 	record, err := store.GetRun(context.Background(), dispatch.RunID)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if record.Status != RunStatusFailed || record.Error != "reported!" || record.StartedAt != nil {
 		t.Fatalf("unexpected durable validation-failure record: %+v", record)
 	}
 	pending, err := store.ListPendingCompletions(context.Background())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(pending) != 1 || pending[0].RunID != dispatch.RunID || pending[0].Error != "reported!" {
 		t.Fatalf("validation completion was not retained in the durable outbox: %+v", pending)
 	}
@@ -731,7 +910,9 @@ func TestManagerReportsValidationFailureAsGenericCompletedRun(t *testing.T) {
 		t.Fatalf("second replay message = %q, want execution:completed", replayed.Type)
 	}
 	var replayedCompletion workerprotocol.WorkerExecutionCompleted
-	if err := json.Unmarshal(replayed.Data, &replayedCompletion); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(replayed.Data, &replayedCompletion); err != nil {
+		t.Fatal(err)
+	}
 	if replayedCompletion.Error != "reported!" || replayedCompletion.Status != workerprotocol.StatusFailed {
 		t.Fatalf("unexpected replayed validation completion: %+v", replayedCompletion)
 	}

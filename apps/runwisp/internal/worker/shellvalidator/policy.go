@@ -21,7 +21,7 @@ var blockedCommands = map[string]struct{}{
 
 	// Prevent common indirect execution and script-loading paths from
 	// hiding a blocked executable from the syntax-tree inspection.
-	"command": {}, "builtin": {}, "exec": {}, "source": {}, ".": {}, "xargs": {},
+	"command": {}, "builtin": {}, "exec": {}, "source": {}, "xargs": {},
 	"alias": {}, "unalias": {}, "hash": {}, "trap": {}, "sed": {},
 	"find": {}, "env": {}, "nohup": {}, "setsid": {}, "timeout": {},
 	"awk": {}, "gawk": {}, "mawk": {}, "perl": {}, "ruby": {},

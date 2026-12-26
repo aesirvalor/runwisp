@@ -26,12 +26,12 @@ type Manager struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
 
-	mu      sync.Mutex
-	active  map[string]context.CancelFunc
-	session *Connection
-	wg      sync.WaitGroup
+	mu          sync.Mutex
+	active      map[string]context.CancelFunc
+	session     *Connection
+	wg          sync.WaitGroup
 	outputLocks sync.Map // run ID -> *outputState; preserves stdout/stderr sequence order
-	logger *WorkerLogger
+	logger      *WorkerLogger
 }
 
 func NewManager(parent context.Context, store *RunStore, bootID string, concurrency int, loggers ...*WorkerLogger) (*Manager, error) {
@@ -40,7 +40,9 @@ func NewManager(parent context.Context, store *RunStore, bootID string, concurre
 	}
 	ctx, cancel := context.WithCancel(parent)
 	var logger *WorkerLogger
-	if len(loggers) > 0 { logger = loggers[0] }
+	if len(loggers) > 0 {
+		logger = loggers[0]
+	}
 	return &Manager{
 		store: store, bootID: bootID, concurrency: concurrency,
 		ctx: ctx, cancel: cancel, active: make(map[string]context.CancelFunc), logger: logger,
@@ -174,9 +176,8 @@ func (m *Manager) ReplayCompleted(ctx context.Context, conn *Connection) error {
 	return nil
 }
 
-
- // AcknowledgeOutput separates durable output acknowledgements from volatile
- // sequence numbers emitted after SQLite entered degraded mode.
+// AcknowledgeOutput separates durable output acknowledgements from volatile
+// sequence numbers emitted after SQLite entered degraded mode.
 func (m *Manager) AcknowledgeOutput(ctx context.Context, runID string, sequence int64) error {
 	if value, ok := m.outputLocks.Load(runID); ok {
 		state := value.(*outputState)
@@ -365,7 +366,6 @@ func (m *Manager) execute(ctx context.Context, dispatch workerprotocol.WorkerExe
 		}
 	}()
 
-
 	outputErrors := make(chan error, 2)
 	var readers sync.WaitGroup
 	readers.Add(2)
@@ -508,7 +508,9 @@ func (m *Manager) finishRun(dispatch workerprotocol.WorkerExecutionDispatch, sta
 		state.mu.Unlock()
 	}
 	if record, err := m.store.GetRun(context.Background(), dispatch.RunID); err == nil {
-		if lastSequence < record.LastOutputSequence { lastSequence = record.LastOutputSequence }
+		if lastSequence < record.LastOutputSequence {
+			lastSequence = record.LastOutputSequence
+		}
 		if err := m.store.MarkRunCompleted(context.Background(), dispatch.RunID, status, finishedAt, exitCode, message, lastSequence); err != nil {
 			m.logger.Error(fmt.Errorf("persist completion for worker run %q; reporting volatile completion: %w", dispatch.RunID, err))
 		}
@@ -537,10 +539,10 @@ func valueOrZero(value *int) int {
 }
 
 type outputState struct {
-	mu sync.Mutex
-	lastSequence int64
+	mu              sync.Mutex
+	lastSequence    int64
 	durableSequence int64
-	degraded bool
+	degraded        bool
 }
 
 func persistOutput(manager *Manager, store *RunStore, runID, stream string, source io.Reader) error {
@@ -576,7 +578,11 @@ func persistOutput(manager *Manager, store *RunStore, runID, stream string, sour
 
 	record, recordErr := store.GetRun(context.Background(), runID)
 	initialSequence := int64(-1)
-	if recordErr == nil { initialSequence = record.LastOutputSequence } else { manager.logger.Error(fmt.Errorf("initialize output sequence for run %q: %w", runID, recordErr)) }
+	if recordErr == nil {
+		initialSequence = record.LastOutputSequence
+	} else {
+		manager.logger.Error(fmt.Errorf("initialize output sequence for run %q: %w", runID, recordErr))
+	}
 	lockValue, _ := manager.outputLocks.LoadOrStore(runID, &outputState{lastSequence: initialSequence, durableSequence: initialSequence})
 	state := lockValue.(*outputState)
 	pending := make([]byte, 0, outputFlushThreshold)
