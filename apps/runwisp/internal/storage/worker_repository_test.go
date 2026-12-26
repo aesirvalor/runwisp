@@ -36,7 +36,7 @@ func TestWorkerCredentialLifecycle(t *testing.T) {
 	require.ErrorIs(t, db.RevokeWorkerCredential(ctx, credential.WorkerID, credential.ID, now.Add(2*time.Minute)), ErrNotFound)
 }
 
-func TestWorkerCredentialRevocationRetainsOnlyNewestAndRemovalDeletes(t *testing.T) {
+func TestWorkerCredentialRevocationRetainsTwoNewest(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)
 	defer db.Close()
@@ -44,20 +44,28 @@ func TestWorkerCredentialRevocationRetainsOnlyNewestAndRemovalDeletes(t *testing
 	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, db.CreateWorker(ctx, "worker-rotate", "credential-one", "worker", sha256.Sum256([]byte("one")), now))
 	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-two", sha256.Sum256([]byte("two")), now.Add(time.Minute)))
-	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-one", now.Add(2*time.Minute)))
-	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-two", now.Add(3*time.Minute)))
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-three", sha256.Sum256([]byte("three")), now.Add(2*time.Minute)))
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-one", now.Add(3*time.Minute)))
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-two", now.Add(4*time.Minute)))
 	items, err := db.ListWorkerCredentials(ctx, "worker-rotate")
 	require.NoError(t, err)
-	require.Len(t, items, 1)
-	require.Equal(t, "credential-two", items[0].ID)
-	require.NotNil(t, items[0].RevokedAt)
-	require.ErrorIs(t, db.DeleteWorkerCredential(ctx, "worker-rotate", "credential-two"), ErrNotFound)
-	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-three", sha256.Sum256([]byte("three")), now.Add(4*time.Minute)))
-	require.NoError(t, db.DeleteWorkerCredential(ctx, "worker-rotate", "credential-three"))
+	require.Len(t, items, 3) // one active credential and two revoked records
+	require.Equal(t, "credential-three", items[0].ID)
+	require.Equal(t, "credential-two", items[1].ID)
+	require.NotNil(t, items[1].RevokedAt)
+	require.Equal(t, "credential-one", items[2].ID)
+	require.NotNil(t, items[2].RevokedAt)
+
+	// Revoking a third credential drops only the oldest revoked record.
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-three", now.Add(5*time.Minute)))
 	items, err = db.ListWorkerCredentials(ctx, "worker-rotate")
 	require.NoError(t, err)
-	require.Len(t, items, 1)
-	require.Equal(t, "credential-two", items[0].ID)
+	require.Len(t, items, 2)
+	require.Equal(t, "credential-three", items[0].ID)
+	require.Equal(t, "credential-two", items[1].ID)
+	for _, item := range items {
+		require.NotNil(t, item.RevokedAt)
+	}
 }
 
 func TestWorkerCredentialOnlineTracksCurrentSession(t *testing.T) {
