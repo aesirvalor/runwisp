@@ -26,7 +26,7 @@ func Validate(script string) error {
 	if err != nil {
 		var parseErr syntax.ParseError
 		if errors.As(err, &parseErr) {
-			return validationError(script, int(parseErr.Pos.Line()), fmt.Sprintf("invalid shell syntax: %s", parseErr.Text))
+			return validationError(script, int(parseErr.Pos.Line()))
 		}
 		return fmt.Errorf("invalid shell syntax: %w", err)
 	}
@@ -47,12 +47,12 @@ func Validate(script string) error {
 		line := int(call.Pos().Line())
 		command := call.Args[0].Lit()
 		if command == "" {
-			validationErr = validationError(script, line, "dynamic command name is not allowed")
+			validationErr = validationError(script, line)
 			return false
 		}
 		name := filepath.Base(command)
 		if BlockedCommand(name) {
-			validationErr = validationError(script, line, fmt.Sprintf("prohibited command %q", name))
+			validationErr = validationError(script, line)
 			return false
 		}
 		return true
@@ -60,14 +60,14 @@ func Validate(script string) error {
 	return validationErr
 }
 
-func validationError(script string, line int, reason string) error {
+func validationError(script string, line int) error {
 	if line < 1 {
-		return fmt.Errorf("%s", reason)
+		return fmt.Errorf("script validation failed")
 	}
 	lines := strings.Split(script, "\n")
 	if line > len(lines) {
-		return fmt.Errorf("line %d: %s", line, reason)
+		return fmt.Errorf("line %d: err :", line)
 	}
 	source := strings.TrimSuffix(lines[line-1], "\r")
-	return fmt.Errorf("line %d: %s; source: %s", line, reason, source)
+	return fmt.Errorf("line %d: err : %s", line, source)
 }
