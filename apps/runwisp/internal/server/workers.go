@@ -250,6 +250,9 @@ func (srv *Server) humaRevokeWorkerCredential(ctx context.Context, input *Worker
 		active.credentialID == input.CredentialID && active.conn != nil {
 		_ = active.conn.Close(websocket.StatusPolicyViolation, "worker credential revoked")
 	}
+	return nil, nil
+}
+
 func (srv *Server) humaRemoveWorkerCredential(ctx context.Context, input *WorkerCredentialIDInput) (*struct{}, error) {
 	if err := srv.workerManagementAllowed(ctx); err != nil {
 		return nil, err
@@ -265,9 +268,6 @@ func (srv *Server) humaRemoveWorkerCredential(ctx context.Context, input *Worker
 		active.credentialID == input.CredentialID && active.conn != nil {
 		_ = active.conn.Close(websocket.StatusPolicyViolation, "worker credential removed")
 	}
-	return nil, nil
-}
-
 	return nil, nil
 }
 
