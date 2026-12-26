@@ -1410,7 +1410,7 @@
             >
                 <h2 class="font-semibold text-on-surface">Confirm your password</h2>
                 <p class="text-sm text-on-surface-muted">
-                    Enter your RunWisp account password to reveal or edit execution commands. Access
+                    Enter your RunWisp account password to reveal execution commands or remove a credential. Access
                     remains unlocked for one minute.
                 </p>
                 <input
