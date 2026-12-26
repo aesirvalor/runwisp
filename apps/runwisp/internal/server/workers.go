@@ -226,6 +226,12 @@ func (srv *Server) humaCreateWorkerCredential(ctx context.Context, input *Worker
 	}
 	credentialID := ulid.Make().String()
 	if err := srv.workerDB.CreateWorkerCredential(ctx, input.WorkerID, credentialID, hash, time.Now().UTC()); err != nil {
+		if errors.Is(err, storage.ErrWorkerCredentialLimit) {
+			return nil, huma.Error409Conflict("Worker already has the maximum of two active credentials")
+		}
+		if errors.Is(err, storage.ErrWorkerNotFound) {
+			return nil, huma.Error404NotFound("Worker not found")
+		}
 		return nil, huma.Error500InternalServerError("Failed to create worker credential", err)
 	}
 	return &WorkerCredentialOutput{
