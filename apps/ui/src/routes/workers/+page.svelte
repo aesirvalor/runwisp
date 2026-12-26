@@ -63,8 +63,10 @@
         };
         const unsubscribeWorker = appEventStream.subscribe("worker.updated", refresh);
         const unsubscribeExecution = appEventStream.subscribe("worker.execution.updated", refresh);
+        const poll = setInterval(refresh, 5_000);
         return () => {
             active = false;
+            clearInterval(poll);
             unsubscribeWorker();
             unsubscribeExecution();
         };
