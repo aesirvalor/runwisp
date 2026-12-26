@@ -36,6 +36,53 @@ func TestWorkerCredentialLifecycle(t *testing.T) {
 	require.ErrorIs(t, db.RevokeWorkerCredential(ctx, credential.WorkerID, credential.ID, now.Add(2*time.Minute)), ErrNotFound)
 }
 
+func TestWorkerCredentialRevocationRetainsOnlyNewestAndRemovalDeletes(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.CreateWorker(ctx, "worker-rotate", "credential-one", "worker", sha256.Sum256([]byte("one")), now))
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-two", sha256.Sum256([]byte("two")), now.Add(time.Minute)))
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-one", now.Add(2*time.Minute)))
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-rotate", "credential-two", now.Add(3*time.Minute)))
+	items, err := db.ListWorkerCredentials(ctx, "worker-rotate")
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "credential-two", items[0].ID)
+	require.NotNil(t, items[0].RevokedAt)
+	require.ErrorIs(t, db.DeleteWorkerCredential(ctx, "worker-rotate", "credential-two"), ErrNotFound)
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-rotate", "credential-three", sha256.Sum256([]byte("three")), now.Add(4*time.Minute)))
+	require.NoError(t, db.DeleteWorkerCredential(ctx, "worker-rotate", "credential-three"))
+	items, err = db.ListWorkerCredentials(ctx, "worker-rotate")
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "credential-two", items[0].ID)
+}
+
+func TestWorkerCredentialOnlineTracksCurrentSession(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-online", "credential-online", "worker", sha256.Sum256([]byte("online")), now))
+	require.NoError(t, db.CreateWorkerCredential(ctx, "worker-online", "credential-idle", sha256.Sum256([]byte("idle")), now.Add(time.Minute)))
+	items, err := db.ListWorkerCredentials(ctx, "worker-online")
+	require.NoError(t, err)
+	require.False(t, items[0].Online)
+	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-online", "credential-online", "session-online", "boot", "1", "linux", "amd64", "", 1, nil, now.Add(2*time.Minute)))
+	items, err = db.ListWorkerCredentials(ctx, "worker-online")
+	require.NoError(t, err)
+	for _, item := range items {
+		require.Equal(t, item.ID == "credential-online", item.Online)
+	}
+	require.NoError(t, db.DisconnectWorker(ctx, "worker-online", "session-online", "test", now.Add(3*time.Minute)))
+	items, err = db.ListWorkerCredentials(ctx, "worker-online")
+	require.NoError(t, err)
+	for _, item := range items { require.False(t, item.Online) }
+}
+
 func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)
