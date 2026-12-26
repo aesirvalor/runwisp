@@ -923,23 +923,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/workers/{workerId}/credentials/{credentialId}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Permanently remove an active worker credential */
-        delete: operations["removeWorkerCredential"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/workers/{workerId}/executions": {
         parameters: {
             query?: never;
@@ -4937,36 +4920,6 @@ export interface operations {
         };
     };
     revokeWorkerCredential: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workerId: string;
-                credentialId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    removeWorkerCredential: {
         parameters: {
             query?: never;
             header?: never;
