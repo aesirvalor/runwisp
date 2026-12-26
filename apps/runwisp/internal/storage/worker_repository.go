@@ -67,6 +67,7 @@ var ErrWorkerNotFound = errors.New("worker not found")
 var ErrWorkerCredentialInvalid = errors.New("invalid worker credential")
 var ErrWorkerSessionStale = errors.New("worker session is no longer current")
 var ErrWorkerSessionActive = errors.New("worker already has an active session")
+var ErrWorkerCredentialLimit = errors.New("worker already has the maximum number of active credentials")
 
 // CreateWorker persists a new worker identity and its first credential hash.
 func (db *SQLiteDatabase) CreateWorker(ctx context.Context, workerID, credentialID, name string, tokenHash [sha256.Size]byte, now time.Time) error {
@@ -92,8 +93,29 @@ func (db *SQLiteDatabase) CreateWorkerCredential(ctx context.Context, workerID, 
 	if workerID == "" || credentialID == "" {
 		return fmt.Errorf("worker id and credential id are required")
 	}
-	_, err := db.db.ExecContext(ctx, `INSERT INTO worker_credentials (credential_id, worker_id, token_hash, created_at) VALUES (?, ?, ?, ?)`, credentialID, workerID, tokenHash[:], now.UTC())
-	return err
+	result, err := db.db.ExecContext(ctx, `INSERT INTO worker_credentials (credential_id, worker_id, token_hash, created_at)
+		SELECT ?, ?, ?, ?
+		WHERE EXISTS (SELECT 1 FROM workers WHERE worker_id=?)
+		AND (SELECT COUNT(*) FROM worker_credentials WHERE worker_id=? AND revoked_at IS NULL) < 2`,
+		credentialID, workerID, tokenHash[:], now.UTC(), workerID, workerID)
+	if err != nil {
+		return err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if inserted == 1 {
+		return nil
+	}
+	var exists int
+	if err := db.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workers WHERE worker_id=?)`, workerID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return ErrWorkerNotFound
+	}
+	return ErrWorkerCredentialLimit
 }
 
 // ListWorkerCredentials returns safe metadata for the worker's retained credentials.
