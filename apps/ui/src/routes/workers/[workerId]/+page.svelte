@@ -739,6 +739,8 @@
                         <h2 class="font-semibold text-on-surface">Credentials</h2>
                         <p class="mt-1 text-sm text-on-surface-muted">
                             Manage tokens used by workers to authenticate with this controller.
+                            Revoking permanently disables a token and disconnects its worker session.
+                            The two most recently revoked credentials are kept as history.
                         </p>
                     </div>
                     <button
