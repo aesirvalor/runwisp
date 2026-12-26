@@ -8037,54 +8037,6 @@
           "Workers"
         ]
       }
-    },
-    "/api/workers/{workerId}/credentials/{credentialId}/remove": {
-      "delete": {
-        "operationId": "removeWorkerCredential",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "workerId",
-            "required": true,
-            "schema": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "credentialId",
-            "required": true,
-            "schema": {
-              "maxLength": 26,
-              "minLength": 26,
-              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Permanently remove an active worker credential",
-        "tags": [
-          "Workers"
-        ]
-      }
     }
   },
   "servers": [
