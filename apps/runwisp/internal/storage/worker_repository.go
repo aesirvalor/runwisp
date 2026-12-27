@@ -290,6 +290,27 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, c
 	return nil
 }
 
+// UpdateWorkerConnectionHeartbeat persists a successful WebSocket ping/pong
+// only while the supplied session and credential still own the online worker.
+func (db *SQLiteDatabase) UpdateWorkerConnectionHeartbeat(ctx context.Context, workerID, credentialID, sessionID string, now time.Time) error {
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET last_heartbeat_at=?, updated_at=?
+		WHERE worker_id=? AND session_id=? AND online_stat_session_cert_id=? AND status='online'
+		AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id
+			AND c.credential_id=workers.online_stat_session_cert_id AND c.revoked_at IS NULL)`,
+		now.UTC(), now.UTC(), workerID, sessionID, credentialID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrWorkerSessionStale
+	}
+	return nil
+}
+
 // ResetWorkerSessions marks every persisted online session offline when the
 // Controller starts. WebSocket cleanup cannot run after a process crash or
 // forced termination, so the durable status must not survive a process restart.
