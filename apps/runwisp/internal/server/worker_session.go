@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -267,7 +268,20 @@ func (srv *Server) handleWorkerWebSocket(w http.ResponseWriter, r *http.Request)
 	}
 	srv.setWorkerSession(credential.WorkerID, sessionID, credential.ID, conn, hello.Concurrency)
 	srv.publishWorkerUpdated(credential.WorkerID, "online")
-	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID, bootChanged)
+	remoteIP := workerRemoteIP(r.RemoteAddr)
+	slog.Info(fmt.Sprintf("worker from %s : %s : %s has connected", remoteIP, credential.WorkerID, credential.ID))
+	srv.runWorkerSession(r.Context(), conn, credential.WorkerID, credential.ID, sessionID, hello.BootID, bootChanged, remoteIP)
+}
+
+func workerRemoteIP(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err == nil {
+		return host
+	}
+	if remoteAddr == "" {
+		return "unknown"
+	}
+	return remoteAddr
 }
 
 func validWorkerProfileID(id string) bool {
@@ -315,8 +329,9 @@ func writeWorkerEnvelope(conn *websocket.Conn, messageType string, data any) err
 	return conn.Write(ctx, websocket.MessageText, frame)
 }
 
-func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, credentialID, sessionID, bootID string, bootChanged bool) {
+func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, credentialID, sessionID, bootID string, bootChanged bool, remoteIP string) {
 	reason := "disconnected"
+	connectionStatus := "lost"
 	defer srv.removeWorkerSession(workerID, sessionID)
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -324,6 +339,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 		if err := srv.workerDB.DisconnectWorker(ctx, workerID, sessionID, reason, time.Now().UTC()); err == nil {
 			srv.publishWorkerUpdated(workerID, "offline")
 		}
+		slog.Info(fmt.Sprintf("worker from %s : %s : %s has %s", remoteIP, workerID, credentialID, connectionStatus))
 	}()
 
 	conn.SetReadLimit(workerMaxFrameBytes)
@@ -354,12 +370,14 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 		select {
 		case <-parent.Done():
 			reason = "request_cancelled"
+			connectionStatus = "disconnected"
 			_ = writeWorkerEnvelope(conn, "controller:goodbye", workerprotocol.ControllerGoodbye{
 				Code: "shutdown", Message: "controller is shutting down", Retry: true,
 			})
 			return
 		case <-srv.shutdownCtx.Done():
 			reason = "controller_shutdown"
+			connectionStatus = "disconnected"
 			_ = writeWorkerEnvelope(conn, "controller:goodbye", workerprotocol.ControllerGoodbye{
 				Code: "shutdown", Message: "controller is shutting down", Retry: true,
 			})
@@ -574,6 +592,7 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 					return
 				}
 				reason = goodbye.Reason
+				connectionStatus = "disconnected"
 				if len(reason) > 1024 {
 					reason = "worker_goodbye"
 				}
