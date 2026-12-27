@@ -120,6 +120,27 @@ func TestWorkerCredentialOnlineTracksCurrentSession(t *testing.T) {
 	for _, item := range items { require.False(t, item.Online) }
 }
 
+func TestWorkerConnectionHeartbeatUpdatesTimestampOnlyForCurrentSession(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-ping", "credential-ping", "worker", sha256.Sum256([]byte("ping")), now))
+	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-ping", "credential-ping", "session-ping", "boot", "1", "linux", "amd64", "", 1, nil, now))
+
+	pingAt := now.Add(15 * time.Second)
+	require.NoError(t, db.UpdateWorkerConnectionHeartbeat(ctx, "worker-ping", "credential-ping", "session-ping", pingAt))
+	worker, err := db.GetWorker(ctx, "worker-ping")
+	require.NoError(t, err)
+	require.NotNil(t, worker.LastHeartbeatAt)
+	require.True(t, pingAt.Equal(*worker.LastHeartbeatAt))
+
+	require.ErrorIs(t, db.UpdateWorkerConnectionHeartbeat(ctx, "worker-ping", "credential-ping", "old-session", pingAt.Add(time.Second)), ErrWorkerSessionStale)
+	require.NoError(t, db.RevokeWorkerCredential(ctx, "worker-ping", "credential-ping", pingAt.Add(2*time.Second)))
+	require.ErrorIs(t, db.UpdateWorkerConnectionHeartbeat(ctx, "worker-ping", "credential-ping", "session-ping", pingAt.Add(3*time.Second)), ErrWorkerSessionStale)
+}
+
 func TestWorkerSessionRegistrationHeartbeatAndTimeout(t *testing.T) {
 	db, err := New(":memory:")
 	require.NoError(t, err)
