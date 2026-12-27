@@ -290,6 +290,20 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, c
 	return nil
 }
 
+// ResetWorkerSessions marks every persisted online session offline when the
+// Controller starts. WebSocket cleanup cannot run after a process crash or
+// forced termination, so the durable status must not survive a process restart.
+func (db *SQLiteDatabase) ResetWorkerSessions(ctx context.Context, now time.Time) (int64, error) {
+	result, err := db.db.ExecContext(ctx, `UPDATE workers
+		SET status='offline', session_credential_id='', disconnected_at=?,
+			disconnect_reason='controller_restart', updated_at=?
+		WHERE status='online'`, now.UTC(), now.UTC())
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 // DisconnectWorker marks the matching session offline. A stale connection
 // cannot disconnect a replacement session.
 func (db *SQLiteDatabase) DisconnectWorker(ctx context.Context, workerID, sessionID, reason string, now time.Time) error {
