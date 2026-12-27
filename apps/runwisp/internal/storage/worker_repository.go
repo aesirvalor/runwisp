@@ -131,7 +131,7 @@ func (db *SQLiteDatabase) ListWorkerCredentials(ctx context.Context, workerID st
 	if exists == 0 {
 		return nil, ErrWorkerNotFound
 	}
-	rows, err := db.db.QueryContext(ctx, `SELECT c.credential_id, c.created_at, c.last_used_at, c.revoked_at, (w.status='online' AND w.session_credential_id=c.credential_id AND c.revoked_at IS NULL) FROM worker_credentials c JOIN workers w ON w.worker_id=c.worker_id WHERE c.worker_id=? ORDER BY c.created_at DESC, c.credential_id DESC`, workerID)
+	rows, err := db.db.QueryContext(ctx, `SELECT c.credential_id, c.created_at, c.last_used_at, c.revoked_at, (w.status='online' AND w.online_stat_session_cert_id=c.credential_id AND c.revoked_at IS NULL) FROM worker_credentials c JOIN workers w ON w.worker_id=c.worker_id WHERE c.worker_id=? ORDER BY c.created_at DESC, c.credential_id DESC`, workerID)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +220,7 @@ func (db *SQLiteDatabase) RegisterWorkerSession(ctx context.Context, workerID, c
 	if err != nil {
 		return err
 	}
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, session_credential_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=? AND status='offline' AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=? AND c.revoked_at IS NULL)`,
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='online', version=?, os=?, arch=?, host=?, boot_id=?, concurrency=?, capabilities_json=?, session_id=?, online_stat_session_cert_id=?, connected_at=?, last_heartbeat_at=?, disconnected_at=NULL, disconnect_reason='', updated_at=? WHERE worker_id=? AND status='offline' AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=? AND c.revoked_at IS NULL)`,
 		version, osName, arch, host, bootID, concurrency, string(capJSON), sessionID, credentialID, now.UTC(), now.UTC(), now.UTC(), workerID, credentialID)
 	if err != nil {
 		return err
@@ -267,7 +267,7 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, c
 	if err != nil {
 		return err
 	}
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET last_heartbeat_at=?, active_count=?, capacity=?, active_executions_json=?, inventory_boot_id=?, updated_at=? WHERE worker_id=? AND session_id=? AND boot_id=? AND session_credential_id=? AND status='online' AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=workers.session_credential_id AND c.revoked_at IS NULL)`,
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET last_heartbeat_at=?, active_count=?, capacity=?, active_executions_json=?, inventory_boot_id=?, updated_at=? WHERE worker_id=? AND session_id=? AND boot_id=? AND online_stat_session_cert_id=? AND status='online' AND EXISTS (SELECT 1 FROM worker_credentials c WHERE c.worker_id=workers.worker_id AND c.credential_id=workers.online_stat_session_cert_id AND c.revoked_at IS NULL)`,
 		now.UTC(), activeCount, capacity, string(inventory), bootID, now.UTC(), workerID, sessionID, bootID, credentialID)
 	if err != nil {
 		return err
@@ -295,7 +295,7 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, c
 // forced termination, so the durable status must not survive a process restart.
 func (db *SQLiteDatabase) ResetWorkerSessions(ctx context.Context, now time.Time) (int64, error) {
 	result, err := db.db.ExecContext(ctx, `UPDATE workers
-		SET status='offline', session_id='', session_credential_id='', disconnected_at=?,
+		SET status='offline', session_id='', online_stat_session_cert_id='', disconnected_at=?,
 			disconnect_reason='controller_restart', updated_at=?
 		WHERE status='online'`, now.UTC(), now.UTC())
 	if err != nil {
@@ -307,7 +307,7 @@ func (db *SQLiteDatabase) ResetWorkerSessions(ctx context.Context, now time.Time
 // DisconnectWorker marks the matching session offline. A stale connection
 // cannot disconnect a replacement session.
 func (db *SQLiteDatabase) DisconnectWorker(ctx context.Context, workerID, sessionID, reason string, now time.Time) error {
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='offline', session_credential_id='', disconnected_at=?, disconnect_reason=?, updated_at=? WHERE worker_id=? AND session_id=? AND status='online'`,
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='offline', online_stat_session_cert_id='', disconnected_at=?, disconnect_reason=?, updated_at=? WHERE worker_id=? AND session_id=? AND status='online'`,
 		now.UTC(), reason, now.UTC(), workerID, sessionID)
 	if err != nil {
 		return err
@@ -325,7 +325,7 @@ func (db *SQLiteDatabase) DisconnectWorker(ctx context.Context, workerID, sessio
 // MarkWorkerOfflineIfHeartbeatExpired applies the heartbeat timeout without
 // touching a worker that has already reconnected and changed sessions.
 func (db *SQLiteDatabase) MarkWorkerOfflineIfHeartbeatExpired(ctx context.Context, workerID, sessionID string, cutoff, now time.Time) (bool, error) {
-	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='offline', session_credential_id='', disconnected_at=?, disconnect_reason='heartbeat_timeout', updated_at=? WHERE worker_id=? AND session_id=? AND status='online' AND last_heartbeat_at < ?`,
+	result, err := db.db.ExecContext(ctx, `UPDATE workers SET status='offline', online_stat_session_cert_id='', disconnected_at=?, disconnect_reason='heartbeat_timeout', updated_at=? WHERE worker_id=? AND session_id=? AND status='online' AND last_heartbeat_at < ?`,
 		now.UTC(), now.UTC(), workerID, sessionID, cutoff.UTC())
 	if err != nil {
 		return false, err
