@@ -295,7 +295,7 @@ func (db *SQLiteDatabase) UpdateWorkerHeartbeat(ctx context.Context, workerID, c
 // forced termination, so the durable status must not survive a process restart.
 func (db *SQLiteDatabase) ResetWorkerSessions(ctx context.Context, now time.Time) (int64, error) {
 	result, err := db.db.ExecContext(ctx, `UPDATE workers
-		SET status='offline', session_credential_id='', disconnected_at=?,
+		SET status='offline', session_id='', session_credential_id='', disconnected_at=?,
 			disconnect_reason='controller_restart', updated_at=?
 		WHERE status='online'`, now.UTC(), now.UTC())
 	if err != nil {
