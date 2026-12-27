@@ -97,6 +97,7 @@ type WorkerRepository interface {
 	RevokeWorkerCredential(ctx context.Context, workerID, credentialID string, now time.Time) error
 	RegisterWorkerSession(ctx context.Context, workerID, credentialID, sessionID, bootID, version, osName, arch, host string, concurrency int, capabilities []string, now time.Time) error
 	UpdateWorkerHeartbeat(ctx context.Context, workerID, credentialID, sessionID, bootID string, activeCount, capacity int, active []WorkerExecutionRecord, now time.Time) error
+	UpdateWorkerConnectionHeartbeat(ctx context.Context, workerID, credentialID, sessionID string, now time.Time) error
 	DisconnectWorker(ctx context.Context, workerID, sessionID, reason string, now time.Time) error
 	MarkWorkerOfflineIfHeartbeatExpired(ctx context.Context, workerID, sessionID string, cutoff, now time.Time) (bool, error)
 	GetWorker(ctx context.Context, workerID string) (*WorkerRecord, error)
