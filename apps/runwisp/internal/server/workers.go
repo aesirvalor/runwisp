@@ -99,6 +99,22 @@ type WorkerResponse struct {
 	UpdatedAt        time.Time                       `json:"updatedAt"`
 }
 
+func (srv *Server) liveWorkerResponse(rec storage.WorkerRecord) WorkerResponse {
+	response := workerResponse(rec)
+	session := srv.workerSession(rec.ID)
+	if session == nil {
+		// The in-memory session registry is authoritative for live status.
+		// Never expose a persisted "online" flag without a live WebSocket.
+		response.Status = "offline"
+		return response
+	}
+	response.Status = "online"
+	if heartbeat := session.heartbeatAt(); !heartbeat.IsZero() {
+		response.LastHeartbeatAt = &heartbeat
+	}
+	return response
+}
+
 func workerResponse(rec storage.WorkerRecord) WorkerResponse {
 	return WorkerResponse{
 		ID: rec.ID, Name: rec.Name, Status: rec.Status, Version: rec.Version,
@@ -169,7 +185,7 @@ func (srv *Server) humaListWorkers(ctx context.Context, _ *struct{}) (*WorkersOu
 	}
 	items := make([]WorkerResponse, 0, len(records))
 	for _, rec := range records {
-		items = append(items, workerResponse(rec))
+		items = append(items, srv.liveWorkerResponse(rec))
 	}
 	return &WorkersOutput{Body: WorkersResponseBody{Items: items}}, nil
 }
@@ -185,7 +201,7 @@ func (srv *Server) humaGetWorker(ctx context.Context, input *WorkerIDInput) (*Wo
 		}
 		return nil, huma.Error500InternalServerError("Failed to fetch worker", err)
 	}
-	return &WorkerOutput{Body: workerResponse(*record)}, nil
+	return &WorkerOutput{Body: srv.liveWorkerResponse(*record)}, nil
 }
 
 
@@ -201,10 +217,12 @@ func (srv *Server) humaListWorkerCredentials(ctx context.Context, input *WorkerI
 		return nil, huma.Error500InternalServerError("Failed to list worker credentials", err)
 	}
 	items := make([]WorkerCredentialResponse, 0, len(records))
+	activeSession := srv.workerSession(input.WorkerID)
 	for _, record := range records {
+		online := activeSession != nil && activeSession.credentialID == record.ID && record.RevokedAt == nil
 		items = append(items, WorkerCredentialResponse{
 			ID: record.ID, CreatedAt: record.CreatedAt,
-			LastUsedAt: record.LastUsedAt, RevokedAt: record.RevokedAt, Online: record.Online,
+			LastUsedAt: record.LastUsedAt, RevokedAt: record.RevokedAt, Online: online,
 		})
 	}
 	return &WorkerCredentialsOutput{Body: WorkerCredentialsResponse{Items: items}}, nil
