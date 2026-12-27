@@ -240,3 +240,29 @@ func TestListWorkerCredentialsReturnsAuditMetadataOnly(t *testing.T) {
 	_, err = db.ListWorkerCredentials(ctx, "worker-missing")
 	require.ErrorIs(t, err, ErrWorkerNotFound)
 }
+
+
+func TestResetWorkerSessionsClearsPersistedOnlineStatus(t *testing.T) {
+	db, err := New(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, db.CreateWorker(ctx, "worker-restart", "credential-restart", "worker", sha256.Sum256([]byte("restart")), now))
+	require.NoError(t, db.RegisterWorkerSession(ctx, "worker-restart", "credential-restart", "session-restart", "boot", "1", "linux", "amd64", "host", 1, nil, now.Add(time.Second)))
+
+	updated, err := db.ResetWorkerSessions(ctx, now.Add(2*time.Second))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, updated)
+
+	worker, err := db.GetWorker(ctx, "worker-restart")
+	require.NoError(t, err)
+	require.Equal(t, "offline", worker.Status)
+	require.Equal(t, "", worker.SessionID)
+	require.Equal(t, "controller_restart", worker.DisconnectReason)
+
+	credentials, err := db.ListWorkerCredentials(ctx, "worker-restart")
+	require.NoError(t, err)
+	require.Len(t, credentials, 1)
+	require.False(t, credentials[0].Online)
+}
