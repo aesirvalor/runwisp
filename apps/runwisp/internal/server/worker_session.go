@@ -347,8 +347,10 @@ func writeWorkerEnvelope(conn *websocket.Conn, messageType string, data any) err
 func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn, workerID, credentialID, sessionID, bootID string, bootChanged bool, remoteIP string) {
 	reason := "disconnected"
 	connectionStatus := "lost"
-	defer srv.removeWorkerSession(workerID, sessionID)
 	defer func() {
+		// Remove this exact session before publishing Offline so an immediate
+		// API read cannot observe the just-closed socket as still connected.
+		srv.removeWorkerSession(workerID, sessionID)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := srv.workerDB.DisconnectWorker(ctx, workerID, sessionID, reason, time.Now().UTC()); err == nil {
