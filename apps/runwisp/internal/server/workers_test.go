@@ -625,6 +625,59 @@ func TestGetWorkerManagementAPI(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }
 
+func TestWorkerAPIUsesLiveSessionAsOnlineSourceOfTruth(t *testing.T) {
+	workerDB := newWorkerTestDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	require.NoError(t, workerDB.CreateWorker(ctx, "worker-live", "credential-live", "live worker", sha256.Sum256([]byte("live-token")), now))
+	require.NoError(t, workerDB.RegisterWorkerSession(ctx, "worker-live", "credential-live", "session-live", "boot", "1", "linux", "amd64", "host", 1, nil, now))
+
+	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
+	getWorker := func() WorkerResponse {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/workers/worker-live", nil)
+		w := httptest.NewRecorder()
+		addAuth(req, s)
+		s.router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var result WorkerResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+		return result
+	}
+	getCredentialOnline := func() bool {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/workers/worker-live/credentials", nil)
+		w := httptest.NewRecorder()
+		addAuth(req, s)
+		s.router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var result WorkerCredentialsResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+		require.Len(t, result.Items, 1)
+		return result.Items[0].Online
+	}
+
+	// SQLite says online, but without a live in-memory socket the API must say offline.
+	require.Equal(t, "offline", getWorker().Status)
+	require.False(t, getCredentialOnline())
+
+	s.setWorkerSession("worker-live", "session-live", "credential-live", nil, 1)
+	session := s.workerSession("worker-live")
+	require.NotNil(t, session)
+	pingAt := now.Add(15 * time.Second)
+	session.markHeartbeat(pingAt)
+
+	online := getWorker()
+	require.Equal(t, "online", online.Status)
+	require.NotNil(t, online.LastHeartbeatAt)
+	require.True(t, pingAt.Equal(*online.LastHeartbeatAt))
+	require.True(t, getCredentialOnline())
+
+	s.removeWorkerSession("worker-live", "session-live")
+	require.Equal(t, "offline", getWorker().Status)
+	require.False(t, getCredentialOnline())
+}
+
 func TestListWorkerCredentialsManagementAPI(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
 	now := time.Now().UTC()
