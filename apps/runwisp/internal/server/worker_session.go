@@ -40,10 +40,25 @@ type workerSessionConn struct {
 	credentialID string
 	conn         *websocket.Conn
 
+	heartbeatMu     sync.RWMutex
+	lastHeartbeatAt time.Time
+
 	capacityMu sync.Mutex
 	activeCount int
 	capacity int
 	activeRuns map[string]struct{}
+}
+
+func (session *workerSessionConn) markHeartbeat(now time.Time) {
+	session.heartbeatMu.Lock()
+	session.lastHeartbeatAt = now.UTC()
+	session.heartbeatMu.Unlock()
+}
+
+func (session *workerSessionConn) heartbeatAt() time.Time {
+	session.heartbeatMu.RLock()
+	defer session.heartbeatMu.RUnlock()
+	return session.lastHeartbeatAt
 }
 
 func (session *workerSessionConn) setExecutionInventory(active []workerprotocol.WorkerExecutionRef, capacity int) {
@@ -97,7 +112,7 @@ func (srv *Server) setWorkerSession(workerID, sessionID, credentialID string, co
 	}
 	srv.workerSessions[workerID] = &workerSessionConn{
 		sessionID: sessionID, credentialID: credentialID, conn: conn,
-		capacity: capacity, activeRuns: make(map[string]struct{}),
+		capacity: capacity, activeRuns: make(map[string]struct{}), lastHeartbeatAt: time.Now().UTC(),
 	}
 	srv.workerSessionsMu.Unlock()
 }
@@ -389,6 +404,17 @@ func (srv *Server) runWorkerSession(parent context.Context, conn *websocket.Conn
 			if err != nil {
 				reason = "transport_ping_failed"
 				return
+			}
+			// coder/websocket Ping returns only after the peer's Pong arrives.
+			// A successful round trip is the transport-level liveness signal,
+			// independent of whether the Worker has any active executions.
+			now := time.Now().UTC()
+			if session := srv.workerSession(workerID); session != nil && session.sessionID == sessionID {
+				session.markHeartbeat(now)
+			}
+			if err := srv.workerDB.UpdateWorkerConnectionHeartbeat(parent, workerID, credentialID, sessionID, now); err != nil &&
+				!errors.Is(err, storage.ErrWorkerSessionStale) {
+				slog.Error("failed to persist worker connection heartbeat", "worker_id", workerID, "error", err)
 			}
 		case <-executionTimeoutTicker.C:
 			// The six-hour execution timeout is only meaningful while this
