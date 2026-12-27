@@ -96,6 +96,13 @@ func runDaemon(mode daemonMode, f Flags, headless bool) (err error) {
 	if err != nil {
 		return err
 	}
+	// A previous process may have crashed before its worker WebSocket handlers
+	// could mark sessions offline. No worker connection can survive a daemon
+	// process restart, so clear persisted online sessions before serving APIs.
+	if _, err := db.ResetWorkerSessions(context.Background(), time.Now().UTC()); err != nil {
+		_ = db.Close()
+		return fmt.Errorf("reset stale worker sessions: %w", err)
+	}
 
 	src := configSource(f)
 	cfg, err := loadDaemonConfig(context.Background(), db, mode, src)
