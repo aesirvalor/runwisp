@@ -19,7 +19,7 @@ const { fetchMock, onUnauthorized } = vi.hoisted(() => {
 
 vi.mock("./utils/auth-required", () => ({ handleUnauthorized: onUnauthorized }));
 
-const { AuthRequiredError, RateLimitedError, authApi, requestError, runsApi, systemApi, tasksApi, workersApi } =
+const { AuthRequiredError, RateLimitedError, authApi, requestError, runsApi, systemApi, tasksApi } =
     await import("./api");
 
 function json(body: unknown, init: ResponseInit = {}): Response {

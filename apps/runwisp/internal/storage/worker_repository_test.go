@@ -117,7 +117,9 @@ func TestWorkerCredentialOnlineTracksCurrentSession(t *testing.T) {
 	require.NoError(t, db.DisconnectWorker(ctx, "worker-online", "session-online", "test", now.Add(3*time.Minute)))
 	items, err = db.ListWorkerCredentials(ctx, "worker-online")
 	require.NoError(t, err)
-	for _, item := range items { require.False(t, item.Online) }
+	for _, item := range items {
+		require.False(t, item.Online)
+	}
 }
 
 func TestWorkerConnectionHeartbeatUpdatesTimestampOnlyForCurrentSession(t *testing.T) {
@@ -261,7 +263,6 @@ func TestListWorkerCredentialsReturnsAuditMetadataOnly(t *testing.T) {
 	_, err = db.ListWorkerCredentials(ctx, "worker-missing")
 	require.ErrorIs(t, err, ErrWorkerNotFound)
 }
-
 
 func TestResetWorkerSessionsClearsPersistedOnlineStatus(t *testing.T) {
 	db, err := New(":memory:")

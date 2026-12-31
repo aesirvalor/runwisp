@@ -496,7 +496,11 @@
 
     async function revokeCredential(credentialId: string) {
         if (!workerId || revokingCredentialId) return;
-        if (!window.confirm("Permanently revoke this credential? Its token will no longer authenticate a worker, and any worker session using it will be disconnected.")) {
+        if (
+            !window.confirm(
+                "Permanently revoke this credential? Its token will no longer authenticate a worker, and any worker session using it will be disconnected.",
+            )
+        ) {
             return;
         }
         revokingCredentialId = credentialId;
@@ -651,7 +655,9 @@
             {@const worker = workerData.data.worker}
             {@const executions = workerData.data.executions}
             {@const credentials = workerData.data.credentials}
-            {@const activeCredentialCount = credentials.filter((credential) => !credential.revokedAt).length}
+            {@const activeCredentialCount = credentials.filter(
+                (credential) => !credential.revokedAt,
+            ).length}
 
             <PageHeader title={worker.name}>
                 {#snippet subtitle()}
@@ -748,8 +754,6 @@
                         <h2 class="font-semibold text-on-surface">Credentials</h2>
                         <p class="mt-1 text-sm text-on-surface-muted">
                             Manage tokens used by workers to authenticate with this controller.
-                            Revoking permanently disables a token and disconnects its worker session.
-                            The two most recently revoked credentials are kept as history.
                         </p>
                     </div>
                     <div class="flex flex-col items-end gap-1">
@@ -757,11 +761,17 @@
                             type="button"
                             onclick={() => void createCredential()}
                             disabled={credentialBusy || activeCredentialCount >= 2}
-                            title={activeCredentialCount >= 2 ? "This worker already has two active credentials." : undefined}
+                            title={activeCredentialCount >= 2
+                                ? "This worker already has two active credentials."
+                                : undefined}
                             class="inline-flex items-center gap-2 rounded-[3px] bg-primary px-3 py-2 text-sm font-medium text-on-primary transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <Plus size={16} />
-                            {credentialBusy ? "Creating…" : activeCredentialCount >= 2 ? "Credential limit reached" : "Create credential"}
+                            {credentialBusy
+                                ? "Creating…"
+                                : activeCredentialCount >= 2
+                                  ? "Credential limit reached"
+                                  : "Create credential"}
                         </button>
                         <span class="text-xs text-on-surface-muted">
                             Active credentials: {activeCredentialCount} / 2
@@ -854,7 +864,9 @@
                                 {:else}
                                     <div class="flex flex-wrap items-center gap-2">
                                         {#if credential.online}
-                                            <span class="rounded-[3px] bg-success-soft px-2 py-1 font-mono text-xs text-success-soft-text">
+                                            <span
+                                                class="rounded-[3px] bg-success-soft px-2 py-1 font-mono text-xs text-success-soft-text"
+                                            >
                                                 Online
                                             </span>
                                         {/if}
@@ -865,7 +877,9 @@
                                             class="inline-flex items-center gap-2 rounded-[3px] border border-danger/40 px-3 py-2 text-sm text-danger transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-50"
                                         >
                                             <Trash size={16} />
-                                            {revokingCredentialId === credential.id ? "Revoking…" : "Revoke"}
+                                            {revokingCredentialId === credential.id
+                                                ? "Revoking…"
+                                                : "Revoke"}
                                         </button>
                                     </div>
                                 {/if}
@@ -1385,8 +1399,8 @@
             >
                 <h2 class="font-semibold text-on-surface">Confirm your password</h2>
                 <p class="text-sm text-on-surface-muted">
-                    Enter your RunWisp account password to reveal execution commands or revoke a credential. Access
-                    remains unlocked for one minute.
+                    Enter your RunWisp account password to reveal execution commands or revoke a
+                    credential. Access remains unlocked for one minute.
                 </p>
                 <input
                     type="password"

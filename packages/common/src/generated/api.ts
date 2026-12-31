@@ -2444,9 +2444,9 @@ export interface components {
             id: string;
             /** Format: date-time */
             lastUsedAt?: string;
+            online: boolean;
             /** Format: date-time */
             revokedAt?: string;
-            online: boolean;
         };
         WorkerCredentialsResponse: {
             /**

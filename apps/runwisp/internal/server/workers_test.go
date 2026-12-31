@@ -28,7 +28,6 @@ func newWorkerTestDB(t *testing.T) *storage.SQLiteDatabase {
 	return db
 }
 
-
 func TestWorkerManagementUnavailableWithoutRepository(t *testing.T) {
 	s, _, _, _ := setupServer(t)
 
@@ -184,7 +183,6 @@ func TestWorkerWebSocketRegistrationAndHeartbeat(t *testing.T) {
 	// independently with WebSocket Ping/Pong frames.
 }
 
-
 func TestUnregisteredWorkerIDIsRejectedAndPublishedToUIEvents(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
 	s, _, _, _ := setupServerWithOpts(t, func(opts *Options) { opts.WorkerDB = workerDB })
@@ -209,7 +207,6 @@ func TestUnregisteredWorkerIDIsRejectedAndPublishedToUIEvents(t *testing.T) {
 	require.Equal(t, "worker-unknown-container", rejected.WorkerID)
 	require.Equal(t, "unregistered_worker", rejected.Reason)
 }
-
 
 func TestWorkerExecutionLifecycleMessagesPersistBeforeOutputAck(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
@@ -302,7 +299,6 @@ func TestWorkerExecutionLifecycleMessagesPersistBeforeOutputAck(t *testing.T) {
 		return getErr == nil && rec.Status == "succeeded" && rec.FinishedAt != nil
 	}, time.Second, 10*time.Millisecond)
 }
-
 
 // Completion metadata is acknowledged independently from output delivery. The
 // Worker may discard the completion outbox entry while output chunks remain
@@ -398,7 +394,6 @@ func TestWorkerCompletionAckIsIndependentOfOutstandingOutput(t *testing.T) {
 	require.Equal(t, "execution:completed:ack", readEnvelope().Type)
 }
 
-
 func TestWorkerReconnectWithNewBootMarksUnreportedExecutionsInterrupted(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
 	token := "rwk_worker_restart_reconcile"
@@ -464,7 +459,6 @@ func TestWorkerReconnectWithNewBootMarksUnreportedExecutionsInterrupted(t *testi
 	require.NoError(t, err)
 	require.Contains(t, record.Error, "process restarted")
 }
-
 
 func TestWorkerCompletionReplayCanRecoverLostAcceptanceAndStart(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
@@ -547,7 +541,6 @@ func TestWorkerCompletionReplayCanRecoverLostAcceptanceAndStart(t *testing.T) {
 	require.NotContains(t, record.Error, "process restarted")
 }
 
-
 func TestRevokingActiveWorkerCredentialClosesItsSession(t *testing.T) {
 	workerDB := newWorkerTestDB(t)
 	token := "rwk_active_session_revoke"
@@ -596,7 +589,6 @@ func TestRevokingActiveWorkerCredentialClosesItsSession(t *testing.T) {
 		return getErr == nil && worker.Status == "offline"
 	}, time.Second, 10*time.Millisecond)
 }
-
 
 func TestGetWorkerManagementAPI(t *testing.T) {
 	workerDB := newWorkerTestDB(t)

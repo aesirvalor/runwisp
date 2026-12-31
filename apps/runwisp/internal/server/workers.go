@@ -71,7 +71,6 @@ type WorkerCredentialResponse struct {
 	Online     bool       `json:"online"`
 }
 
-
 type WorkersResponseBody struct {
 	Items []WorkerResponse `json:"items"`
 }
@@ -204,7 +203,6 @@ func (srv *Server) humaGetWorker(ctx context.Context, input *WorkerIDInput) (*Wo
 	return &WorkerOutput{Body: srv.liveWorkerResponse(*record)}, nil
 }
 
-
 func (srv *Server) humaListWorkerCredentials(ctx context.Context, input *WorkerIDInput) (*WorkerCredentialsOutput, error) {
 	if err := srv.workerManagementAllowed(ctx); err != nil {
 		return nil, err
@@ -276,7 +274,6 @@ func (srv *Server) humaRevokeWorkerCredential(ctx context.Context, input *Worker
 	}
 	return nil, nil
 }
-
 
 func (srv *Server) registerWorkerManagementRoutes(api huma.API) {
 	huma.Register(api, huma.Operation{

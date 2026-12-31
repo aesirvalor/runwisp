@@ -519,7 +519,7 @@
             "type": "boolean"
           },
           "log": {
-            "description": "The last lines of the run's log, ascending by n. Present only with tail > 0.",
+            "description": "The last lines of the run's log, ascending by n. Present only with tail \u003e 0.",
             "items": {
               "$ref": "#/components/schemas/LogLineEntry"
             },
@@ -1677,12 +1677,12 @@
             "type": "string"
           },
           "exitCodeMax": {
-            "description": "Only runs whose exit code is <= this (inclusive)",
+            "description": "Only runs whose exit code is \u003c= this (inclusive)",
             "format": "int64",
             "type": "integer"
           },
           "exitCodeMin": {
-            "description": "Only runs whose exit code is >= this (inclusive)",
+            "description": "Only runs whose exit code is \u003e= this (inclusive)",
             "format": "int64",
             "type": "integer"
           },
@@ -1691,7 +1691,7 @@
             "type": "boolean"
           },
           "retriesOnly": {
-            "description": "Only runs that are a retry (retry_attempt > 0)",
+            "description": "Only runs that are a retry (retry_attempt \u003e 0)",
             "type": "boolean"
           },
           "search": {
@@ -2936,12 +2936,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "online": {
+            "type": "boolean"
+          },
           "revokedAt": {
             "format": "date-time",
             "type": "string"
-          },
-          "online": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -3660,7 +3660,7 @@
         ]
       },
       "post": {
-        "description": "The ticket can be redeemed via GET /api/auth/launch-ticket?ticket=<ticket>.",
+        "description": "The ticket can be redeemed via GET /api/auth/launch-ticket?ticket=\u003cticket\u003e.",
         "operationId": "createLaunchTicket",
         "responses": {
           "200": {
@@ -4713,7 +4713,7 @@
     },
     "/api/hooks/tasks/{taskName}/restart": {
       "post": {
-        "description": "Same as `POST /api/tasks/{taskName}/restart`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer <token>`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nFor a service: bounces every instance (starting it if it was stopped). For a task: cancels any active run, waits for it to end, then triggers exactly one fresh run. With `wait=true` on a task: returns 200 and the fresh run once it ends.",
+        "description": "Same as `POST /api/tasks/{taskName}/restart`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer \u003ctoken\u003e`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nFor a service: bounces every instance (starting it if it was stopped). For a task: cancels any active run, waits for it to end, then triggers exactly one fresh run. With `wait=true` on a task: returns 200 and the fresh run once it ends.",
         "operationId": "hookRestartTask",
         "parameters": [
           {
@@ -4730,11 +4730,11 @@
             }
           },
           {
-            "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+            "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
             "in": "header",
             "name": "Authorization",
             "schema": {
-              "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+              "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
               "type": "string"
             }
           },
@@ -4843,7 +4843,7 @@
     },
     "/api/hooks/tasks/{taskName}/run": {
       "post": {
-        "description": "Same as `POST /api/tasks/{taskName}/run`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer <token>`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nTriggers the task and returns the pending run immediately. Pass `wait=true` to instead hold the request open until the run finishes and return it with its exit code and end reason — a one-call alternative to triggering then polling.",
+        "description": "Same as `POST /api/tasks/{taskName}/run`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer \u003ctoken\u003e`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nTriggers the task and returns the pending run immediately. Pass `wait=true` to instead hold the request open until the run finishes and return it with its exit code and end reason — a one-call alternative to triggering then polling.",
         "operationId": "hookRunTask",
         "parameters": [
           {
@@ -4860,11 +4860,11 @@
             }
           },
           {
-            "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+            "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
             "in": "header",
             "name": "Authorization",
             "schema": {
-              "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+              "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
               "type": "string"
             }
           },
@@ -4996,7 +4996,7 @@
     },
     "/api/hooks/tasks/{taskName}/start": {
       "post": {
-        "description": "Same as `POST /api/tasks/{taskName}/start`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer <token>`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nFor a service: un-parks it (if operator-stopped) and fills empty instance slots; already-running instances are left alone. For a task: triggers a run, unless one is already active or queued, in which case this is a no-op. With `wait=true` on a task: returns 200 and the started (or already active) run once it ends.",
+        "description": "Same as `POST /api/tasks/{taskName}/start`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer \u003ctoken\u003e`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nFor a service: un-parks it (if operator-stopped) and fills empty instance slots; already-running instances are left alone. For a task: triggers a run, unless one is already active or queued, in which case this is a no-op. With `wait=true` on a task: returns 200 and the started (or already active) run once it ends.",
         "operationId": "hookStartTask",
         "parameters": [
           {
@@ -5013,11 +5013,11 @@
             }
           },
           {
-            "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+            "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
             "in": "header",
             "name": "Authorization",
             "schema": {
-              "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+              "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
               "type": "string"
             }
           },
@@ -5126,7 +5126,7 @@
     },
     "/api/hooks/tasks/{taskName}/stop": {
       "post": {
-        "description": "Same as `POST /api/tasks/{taskName}/stop`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer <token>`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nFor a service: cancels every live instance and marks it stopped; the supervisor stops refilling slots until a restart is issued or the daemon is restarted. For a task: cancels any active run and drops anything queued; the cron schedule keeps firing (pause it with POST /api/tasks/{taskName}/pause). With `wait=true`: returns once everything has ended, or 409 if that takes longer than waitTimeout.",
+        "description": "Same as `POST /api/tasks/{taskName}/stop`, but authenticated with one of the unit's `hook_tokens` from runwisp.toml instead of a session: `Authorization: Bearer \u003ctoken\u003e`, or (less safely) `?token=`. manual_trigger does not apply. Enforced even with RUNWISP_AUTH=off. An unknown unit, a unit without tokens, and a wrong token all return the same 401; a valid token whose `allow` list omits this action gets 403. After 20 rejected tokens in a minute, the client IP gets 429 until the window slides.\n\nFor a service: cancels every live instance and marks it stopped; the supervisor stops refilling slots until a restart is issued or the daemon is restarted. For a task: cancels any active run and drops anything queued; the cron schedule keeps firing (pause it with POST /api/tasks/{taskName}/pause). With `wait=true`: returns once everything has ended, or 409 if that takes longer than waitTimeout.",
         "operationId": "hookStopTask",
         "parameters": [
           {
@@ -5143,11 +5143,11 @@
             }
           },
           {
-            "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+            "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
             "in": "header",
             "name": "Authorization",
             "schema": {
-              "description": "Bearer <token>, where <token> is one of the unit's hook_tokens",
+              "description": "Bearer \u003ctoken\u003e, where \u003ctoken\u003e is one of the unit's hook_tokens",
               "type": "string"
             }
           },
@@ -5344,12 +5344,12 @@
             }
           },
           {
-            "description": "Cursor: return only items with id < before (descending)",
+            "description": "Cursor: return only items with id \u003c before (descending)",
             "explode": false,
             "in": "query",
             "name": "before",
             "schema": {
-              "description": "Cursor: return only items with id < before (descending)",
+              "description": "Cursor: return only items with id \u003c before (descending)",
               "type": "string"
             }
           }
@@ -5621,34 +5621,34 @@
             }
           },
           {
-            "description": "Only runs whose exit code is >= this (inclusive)",
+            "description": "Only runs whose exit code is \u003e= this (inclusive)",
             "explode": false,
             "in": "query",
             "name": "exitCodeMin",
             "schema": {
-              "description": "Only runs whose exit code is >= this (inclusive)",
+              "description": "Only runs whose exit code is \u003e= this (inclusive)",
               "pattern": "^-?[0-9]+$",
               "type": "string"
             }
           },
           {
-            "description": "Only runs whose exit code is <= this (inclusive)",
+            "description": "Only runs whose exit code is \u003c= this (inclusive)",
             "explode": false,
             "in": "query",
             "name": "exitCodeMax",
             "schema": {
-              "description": "Only runs whose exit code is <= this (inclusive)",
+              "description": "Only runs whose exit code is \u003c= this (inclusive)",
               "pattern": "^-?[0-9]+$",
               "type": "string"
             }
           },
           {
-            "description": "Only runs that are a retry (retry_attempt > 0)",
+            "description": "Only runs that are a retry (retry_attempt \u003e 0)",
             "explode": false,
             "in": "query",
             "name": "retriesOnly",
             "schema": {
-              "description": "Only runs that are a retry (retry_attempt > 0)",
+              "description": "Only runs that are a retry (retry_attempt \u003e 0)",
               "type": "boolean"
             }
           },
